@@ -1,5 +1,5 @@
 name: OpenClaw Assistant－流浪翰自製加強版
-version: "2026.12.8-1"
+version: "2026.12.8-2"
 slug: openclaw_assistant
 description: 在 Home Assistant 執行 OpenClaw Gateway，並提供網頁終端機及持久儲存。
 url: https://github.com/eric2100/OpenClawHomeAssistant
