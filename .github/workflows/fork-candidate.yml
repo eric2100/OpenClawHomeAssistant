@@ -2,7 +2,7 @@ name: Fork candidate validation
 
 on:
   pull_request:
-    branches: [main, candidate]
+    branches: [main, wanderhan/core-upgrade]
   workflow_dispatch:
 
 permissions:

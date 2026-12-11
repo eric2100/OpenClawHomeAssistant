@@ -14,17 +14,22 @@ concurrency:
 
 jobs:
   check:
-    if: github.repository == 'eric2100/OpenClawHomeAssistant'
+    if: github.repository == 'eric2100/OpenClawHomeAssistant' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: wanderhan/core-upgrade
+          path: development
           persist-credentials: false
       - name: Compare official stable release with the candidate
         id: upstream
         env:
+          OPENCLAW_ADDON_DIR: development/openclaw_assistant
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
@@ -39,7 +44,9 @@ jobs:
       - name: Open an update pull request
         if: steps.upstream.outputs.version != ''
         id: update
+        working-directory: development
         env:
+          OPENCLAW_ADDON_DIR: openclaw_assistant
           GH_TOKEN: ${{ secrets.OPENCLAW_UPDATE_TOKEN }}
           VERSION: ${{ steps.upstream.outputs.version }}
         run: |
@@ -48,7 +55,8 @@ jobs:
             echo "::error::Set OPENCLAW_UPDATE_TOKEN to a repository-scoped token with Contents and Pull requests write permissions."
             exit 1
           fi
-          url=$(python3 -m scripts.openclaw_update "$VERSION")
+          cd "$GITHUB_WORKSPACE/development"
+          url=$(PYTHONPATH="$GITHUB_WORKSPACE" python3 -P -m scripts.openclaw_update "$VERSION")
           if [[ -n "$url" ]]; then
             echo "url=$url" >> "$GITHUB_OUTPUT"
           fi

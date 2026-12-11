@@ -38,7 +38,7 @@ class UpdatePRTests(unittest.TestCase):
         commands = [call.args for call in self.run.call_args_list]
         self.assertTrue(any(command[0] == "git" and "push" in command for command in commands[:-1]))
         self.assertEqual(commands[-1][:3], ("gh", "pr", "create"))
-        self.assertIn("candidate", self.run.call_args.args)
+        self.assertIn("wanderhan/core-upgrade", self.run.call_args.args)
         self.assertIn("bot/openclaw-2026.12.10", self.run.call_args.args)
 
     def test_existing_pr_including_closed_pr_prevents_duplicate(self):

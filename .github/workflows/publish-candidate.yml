@@ -1,0 +1,48 @@
+name: Publish validated 64-bit candidate
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Exact development commit to publish
+        required: true
+        type: string
+      validation_run:
+        description: Successful Fork candidate validation run ID
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: publish-openclaw-candidate
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'eric2100/OpenClawHomeAssistant' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Publish after verifying both test jobs
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_COMMIT: ${{ inputs.commit }}
+          VALIDATION_RUN: ${{ inputs.validation_run }}
+        run: |
+          set -euo pipefail
+          url=$(python3 scripts/release_candidate.py publish "$CANDIDATE_COMMIT" "$VALIDATION_RUN")
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "Published $url"
+      - name: Notify Telegram about the candidate release
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          RELEASE_URL: ${{ steps.release.outputs.url }}
+        run: python3 scripts/notify_telegram.py "$(printf 'OpenClaw Assistant 64 位元候選版已發布\n%s' "$RELEASE_URL")"

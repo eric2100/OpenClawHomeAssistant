@@ -11,7 +11,7 @@ from urllib.request import Request, urlopen
 
 RELEASE_URL = "https://api.github.com/repos/openclaw/openclaw/releases/latest"
 NPM_URL = "https://registry.npmjs.org/openclaw/{version}"
-ADDON = Path(__file__).resolve().parents[1] / "openclaw_assistant"
+ADDON = Path(os.getenv("OPENCLAW_ADDON_DIR", Path(__file__).resolve().parents[1] / "openclaw_assistant"))
 VERSION = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
 CORE_PIN = re.compile(rf"(?<=\bopenclaw@){VERSION}(?=\s|$)")
 

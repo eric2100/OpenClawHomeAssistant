@@ -10,7 +10,7 @@ from scripts.check_openclaw import ADDON, CORE_PIN, VERSION, core_pin, version_p
 
 
 ADDON_VERSION = re.compile(rf'^version: "({VERSION})-[0-9]+"$', re.MULTILINE)
-BASE = "candidate"
+BASE = "wanderhan/core-upgrade"
 
 
 def bump_files(addon, version):
