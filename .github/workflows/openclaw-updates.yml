@@ -1,0 +1,70 @@
+name: Check OpenClaw stable releases
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: openclaw-stable-updates
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.repository == 'eric2100/OpenClawHomeAssistant' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: wanderhan/core-upgrade
+          path: development
+          persist-credentials: false
+      - name: Compare official stable release with the candidate
+        id: upstream
+        env:
+          OPENCLAW_ADDON_DIR: development/openclaw_assistant
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          current=$(python3 scripts/check_openclaw.py --current)
+          latest=$(python3 scripts/check_openclaw.py)
+          if [[ -n "$latest" ]]; then
+            echo "version=${latest}" >> "$GITHUB_OUTPUT"
+            echo "OpenClaw ${latest} is available (bundled: ${current})."
+          else
+            echo "No newer official OpenClaw release (bundled: ${current})."
+          fi
+      - name: Open an update pull request
+        if: steps.upstream.outputs.version != ''
+        id: update
+        working-directory: development
+        env:
+          OPENCLAW_ADDON_DIR: openclaw_assistant
+          GH_TOKEN: ${{ secrets.OPENCLAW_UPDATE_TOKEN }}
+          VERSION: ${{ steps.upstream.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "::error::Set OPENCLAW_UPDATE_TOKEN to a repository-scoped token with Contents and Pull requests write permissions."
+            exit 1
+          fi
+          cd "$GITHUB_WORKSPACE/development"
+          url=$(PYTHONPATH="$GITHUB_WORKSPACE" python3 -P -m scripts.openclaw_update "$VERSION")
+          if [[ -n "$url" ]]; then
+            echo "url=$url" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Notify Telegram about the update PR
+        if: steps.update.outputs.url != ''
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          VERSION: ${{ steps.upstream.outputs.version }}
+          UPDATE_URL: ${{ steps.update.outputs.url }}
+        run: python3 scripts/notify_telegram.py "$(printf 'OpenClaw %s 更新 PR 已建立\n%s' "$VERSION" "$UPDATE_URL")"
