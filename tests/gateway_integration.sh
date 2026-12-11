@@ -142,5 +142,24 @@ wait_for job_exists ci-run-after-upgrade
 docker exec "$container" test -f /config/clawd/MEMORY.md
 scheduled_command_ran
 check_sqlite
+
+# Stop scheduling on the actual listening Gateway, leaving PID 1 and nginx alive.
+gateway_pid() {
+  docker exec "$container" ss -H -ltnp 'sport = :18789' | \
+    sed -n 's/.*pid=\([0-9]*\).*/\1/p' | sort -u
+}
+recovered_gateway() {
+  healthy && [[ "$(gateway_pid)" != "$old_pid" ]]
+}
+old_pid=$(gateway_pid)
+[[ "$old_pid" =~ ^[0-9]+$ ]]
+docker exec "$container" kill -STOP "$old_pid"
+wait_for recovered_gateway
+wait_for job_exists ci-legacy-job
+old_pid=$(gateway_pid)
+docker exec "$container" kill -KILL "$old_pid"
+wait_for recovered_gateway
+wait_for job_exists ci-legacy-job
+check_sqlite
 stop
 echo '::endgroup::'
