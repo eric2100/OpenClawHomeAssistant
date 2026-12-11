@@ -9,7 +9,10 @@
 
 ## 安裝與文件
 
+候選版儲存庫為 `https://github.com/eric2100/OpenClawHomeAssistant#candidate`。請先查看[候選版發布頁](https://github.com/eric2100/OpenClawHomeAssistant/releases)確認版本，再在 Home Assistant 加入儲存庫。
+
 - [繁體中文安裝與首次設定](openclaw_assistant/DOCS.md)
+- [原版設定、Skills、記憶與排程移轉及還原](openclaw_assistant/MIGRATION.md)
 - [完整技術文件](DOCS.md)
 - [版本紀錄](openclaw_assistant/CHANGELOG.md)
 - [安全說明](SECURITY.md)

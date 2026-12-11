@@ -56,14 +56,9 @@ When you open the add-on page in Home Assistant, nginx serves a landing page wit
 
 ## 2. Installation
 
-1. In Home Assistant, go to **Settings → Add-ons → Add-on store**
-2. Click ⋮ (top-right) → **Repositories** → paste one of:
-   - **Stable**: `https://github.com/techartdev/OpenClawHomeAssistant`
-   - **Dev/Experimental**: `https://github.com/techartdev/OpenClawHomeAssistant-dev`
-3. Find and install **OpenClaw Assistant**
-4. Click **Start**
+請見[台灣繁體中文安裝指引](openclaw_assistant/DOCS.md#安裝)。候選版支援 `amd64` 和 `aarch64`。
 
-**Supported architectures**: amd64, aarch64 (Raspberry Pi 4/5 with 64-bit HAOS)
+若從原版移轉，請依[移轉與還原指南](openclaw_assistant/MIGRATION.md)備份並移轉資料。
 
 ---
 
@@ -1263,21 +1258,9 @@ ls /config/.openclaw/logs/stability/   # per-failure diagnostic bundles
 
 ### Safe rollback after an OpenClaw database upgrade
 
-Before the add-on starts a new OpenClaw version, it saves one compressed state
-archive under `/config/.openclaw/upgrade-backups/`. This includes `openclaw.json`,
-agent/session databases (including SQLite WAL files), pairing records and channel
-delivery state. It excludes regenerable or bulky content such as built-in skills,
-media, npm projects and logs. The add-on keeps the three newest upgrade archives.
+候選版在 OpenClaw 首次開啟既有資料前，先將設定、SQLite 資料庫與 WAL、Skills、排程、配對狀態封存至 `/config/.openclaw/upgrade-backups/`，並記錄 SHA-256。封存會排除日誌、媒體及 npm 快取等目錄。保留最近三個封存檔。若備份無法建立或驗證，開機會停止在資料遷移之前。
 
-If the archive cannot be created, the new gateway does **not** start. This avoids
-an irreversible schema migration when disk space or permissions are unhealthy.
-
-OpenClaw database schema upgrades are not downgrade-compatible. To roll back to
-an older add-on release, first stop the add-on and move the current
-`/config/.openclaw` directory aside. Create a new `/config/.openclaw` directory,
-extract the desired archive into it, then start the older release. Do not extract
-over the upgraded directory: its newer database files would remain in place.
-Work created after that archive will not be present after the rollback.
+`/config` 用量達 90% 或可用空間低於 1 GiB 時，附加元件會記錄預警。請依[移轉與還原指南](openclaw_assistant/MIGRATION.md#升級失敗時回復)將上一版映像與同一時間點的備份一起還原。
 
 ### `JavaScript heap out of memory` / gateway restart loop on a Raspberry Pi
 
