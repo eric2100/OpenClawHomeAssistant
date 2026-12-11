@@ -23,6 +23,7 @@ jobs:
           ref: candidate
           persist-credentials: false
       - name: Compare official stable release with the candidate
+        id: upstream
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -30,7 +31,24 @@ jobs:
           current=$(python3 scripts/check_openclaw.py --current)
           latest=$(python3 scripts/check_openclaw.py)
           if [[ -n "$latest" ]]; then
+            echo "version=${latest}" >> "$GITHUB_OUTPUT"
             echo "OpenClaw ${latest} is available (bundled: ${current})."
           else
             echo "No newer official OpenClaw release (bundled: ${current})."
+          fi
+      - name: Open an update pull request
+        if: steps.upstream.outputs.version != ''
+        id: update
+        env:
+          GH_TOKEN: ${{ secrets.OPENCLAW_UPDATE_TOKEN }}
+          VERSION: ${{ steps.upstream.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "::error::Set OPENCLAW_UPDATE_TOKEN to a repository-scoped token with Contents and Pull requests write permissions."
+            exit 1
+          fi
+          url=$(python3 -m scripts.openclaw_update "$VERSION")
+          if [[ -n "$url" ]]; then
+            echo "url=$url" >> "$GITHUB_OUTPUT"
           fi
