@@ -2,7 +2,7 @@ name: Hourly OpenClaw stable release check
 
 on:
   schedule:
-    - cron: "43 * * * *"
+    - cron: "*/5 * * * *"
   workflow_dispatch:
 
 permissions:
