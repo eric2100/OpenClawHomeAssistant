@@ -276,6 +276,24 @@ export OPENCLAW_CONFIG_DIR=/config/.openclaw
 export OPENCLAW_WORKSPACE_DIR=/config/clawd
 export XDG_CONFIG_HOME=/config
 
+# Hold the lock and verify a pre-upgrade archive before changing persistent data.
+mkdir -p "$OPENCLAW_CONFIG_DIR"
+STARTUP_LOCK="$OPENCLAW_CONFIG_DIR/gateway.start.lock"
+exec 9>"$STARTUP_LOCK"
+if ! flock -n 9; then
+  echo "ERROR: Another OpenClaw instance owns the startup lock."
+  exit 1
+fi
+
+BUNDLED_CORE=$(openclaw --version | sed -n '1s/^OpenClaw \([0-9.]*\).*/\1/p')
+UPGRADE_HELPER="/oc_upgrade.py"
+if [ ! -f "$UPGRADE_HELPER" ]; then
+  UPGRADE_HELPER="$(dirname "$0")/oc_upgrade.py"
+fi
+if ! python3 "$UPGRADE_HELPER" "$OPENCLAW_CONFIG_DIR" "$BUNDLED_CORE"; then
+  exit 1
+fi
+
 mkdir -p /config/.openclaw /config/.openclaw/identity /config/clawd /config/keys /config/secrets
 
 warn_legacy_persistent_dir() {
@@ -536,119 +554,6 @@ fi
 mkdir -p /config/.openclaw/agents || true
 
 # ------------------------------------------------------------------------------
-# SINGLE-INSTANCE GUARD (prevents multiple gateway runs racing each other)
-# ------------------------------------------------------------------------------
-STARTUP_LOCK="/config/.openclaw/gateway.start.lock"
-exec 9>"$STARTUP_LOCK"
-if ! flock -n 9; then
-  echo "ERROR: Another instance appears to be running (could not acquire $STARTUP_LOCK)."
-  echo "If this is wrong, check for stuck processes or remove the lock file."
-  exit 1
-fi
-
-# ------------------------------------------------------------------------------
-# Upgrade-state backup
-#
-# OpenClaw 2026.9.5 upgrades the persistent agent databases to schema 21. Older
-# OpenClaw builds cannot open that schema, so a config-only snapshot is not
-# enough to make an add-on rollback safe. Before the gateway starts a version we
-# have not started before, archive the migration-sensitive state while the old
-# gateway is down. The archive deliberately excludes regenerable/bulky content
-# (skills, media, npm, logs and previous archives), but retains the config,
-# SQLite databases (including WAL/SHM files), agents, pairing and channel state.
-#
-# The version marker is written only after a complete archive. If this backup
-# fails we refuse to start the new gateway: letting it migrate first would make
-# the promised rollback path dishonest.
-# ------------------------------------------------------------------------------
-OPENCLAW_UPGRADE_BACKUP_DIR="${OPENCLAW_CONFIG_DIR}/upgrade-backups"
-OPENCLAW_UPGRADE_BACKUP_KEEP=3
-
-openclaw_runtime_version() {
-  openclaw --version 2>/dev/null | sed -n 's/^OpenClaw \([0-9][0-9.]*\).*/\1/p' | head -n1
-}
-
-has_upgrade_sensitive_state() {
-  [ -f "${OPENCLAW_CONFIG_DIR}/openclaw.json" ] || \
-    [ -d "${OPENCLAW_CONFIG_DIR}/state" ] || \
-    { [ -d "${OPENCLAW_CONFIG_DIR}/agents" ] && \
-      [ -n "$(find "${OPENCLAW_CONFIG_DIR}/agents" -mindepth 1 -print -quit 2>/dev/null)" ]; }
-}
-
-prune_upgrade_backups() {
-  local stale
-  mapfile -t stale < <(find "$OPENCLAW_UPGRADE_BACKUP_DIR" -maxdepth 1 -type f -name 'openclaw-state-*.tar.gz' -printf '%f\n' 2>/dev/null | sort -r | tail -n +$((OPENCLAW_UPGRADE_BACKUP_KEEP + 1)))
-  for stale in "${stale[@]}"; do
-    rm -f "${OPENCLAW_UPGRADE_BACKUP_DIR}/${stale}" || \
-      echo "WARN: Could not prune old upgrade backup ${stale}."
-  done
-}
-
-backup_state_before_upgrade() {
-  local version marker stamp archive temporary
-  version="$(openclaw_runtime_version)"
-  if [ -z "$version" ]; then
-    echo "ERROR: Could not determine the bundled OpenClaw version; refusing an unprotected startup."
-    return 1
-  fi
-
-  if ! has_upgrade_sensitive_state; then
-    echo "INFO: No existing OpenClaw state; no upgrade-state backup needed."
-    return 0
-  fi
-
-  if ! mkdir -p "$OPENCLAW_UPGRADE_BACKUP_DIR"; then
-    echo "ERROR: Could not create the upgrade-backup directory."
-    return 1
-  fi
-  marker="${OPENCLAW_UPGRADE_BACKUP_DIR}/started-${version}"
-  if [ -f "$marker" ]; then
-    echo "INFO: Upgrade-state backup already recorded for OpenClaw ${version}."
-    return 0
-  fi
-
-  stamp="$(date -u +%Y%m%d-%H%M%S)"
-  archive="${OPENCLAW_UPGRADE_BACKUP_DIR}/openclaw-state-${stamp}-before-${version}.tar.gz"
-  temporary="${archive}.tmp"
-  rm -f "$temporary"
-
-  echo "INFO: Creating pre-upgrade state backup for OpenClaw ${version}..."
-  if ! tar -C "$OPENCLAW_CONFIG_DIR" \
-      --exclude='./upgrade-backups' \
-      --exclude='./media' \
-      --exclude='./npm' \
-      --exclude='./skills' \
-      --exclude='./logs' \
-      --exclude='./.cache' \
-      -czf "$temporary" .; then
-    rm -f "$temporary"
-    echo "ERROR: Could not create pre-upgrade state backup."
-    return 1
-  fi
-
-  if ! mv "$temporary" "$archive"; then
-    rm -f "$temporary"
-    echo "ERROR: Could not finalize the pre-upgrade state backup."
-    return 1
-  fi
-  chmod 600 "$archive" 2>/dev/null || true
-  if ! printf '%s\n' "$archive" > "$marker"; then
-    echo "ERROR: Could not record the completed pre-upgrade state backup."
-    return 1
-  fi
-  chmod 600 "$marker" 2>/dev/null || true
-  prune_upgrade_backups
-  echo "INFO: Saved pre-upgrade state backup: ${archive}."
-  return 0
-}
-
-if ! backup_state_before_upgrade; then
-  echo "ERROR: OpenClaw was not started, so its persistent state remains unchanged."
-  echo "ERROR: Free disk space or repair permissions, then restart the add-on."
-  exit 1
-fi
-
-# ------------------------------------------------------------------------------
 # Session lock cleanup helpers
 # ------------------------------------------------------------------------------
 
@@ -777,69 +682,6 @@ if ! command -v openclaw >/dev/null 2>&1; then
   echo "ERROR: openclaw is not installed."
   exit 1
 fi
-
-get_openclaw_version() {
-  local raw
-  raw="$(openclaw --version 2>/dev/null | head -n 1 || true)"
-  printf '%s\n' "$raw" | grep -oE '[0-9]{4}\.[0-9]+\.[0-9]+' | head -n 1 || true
-}
-
-version_is_less_than() {
-  local left="$1"
-  local right="$2"
-  [ -n "$left" ] && [ -n "$right" ] && [ "$left" != "$right" ] && \
-    [ "$(printf '%s\n%s\n' "$left" "$right" | sort -V | head -n 1)" = "$left" ]
-}
-
-repair_runtime_version_mismatch() {
-  local config_path="/config/.openclaw/openclaw.json"
-  local runtime_version persisted_version refreshed_version
-
-  if [ ! -f "$config_path" ]; then
-    return 0
-  fi
-
-  runtime_version="$(get_openclaw_version)"
-  persisted_version="$(python3 - "$config_path" <<'PY'
-import json
-import sys
-from pathlib import Path
-
-path = Path(sys.argv[1])
-try:
-    data = json.loads(path.read_text(encoding="utf-8"))
-except Exception:
-    print("", end="")
-    raise SystemExit(0)
-
-value = data.get("meta", {}).get("lastTouchedVersion", "")
-print(value if isinstance(value, str) else "", end="")
-PY
-)"
-
-  if [ -z "$runtime_version" ] || [ -z "$persisted_version" ]; then
-    return 0
-  fi
-
-  if ! version_is_less_than "$runtime_version" "$persisted_version"; then
-    return 0
-  fi
-
-  echo "WARN: Persisted OpenClaw config was last written by newer version $persisted_version, but bundled runtime is $runtime_version."
-  echo "WARN: Attempting one-time runtime repair so the gateway can start after add-on rebuilds or Home Assistant OS updates."
-
-  if npm install -g "openclaw@${persisted_version}" >/tmp/openclaw-runtime-repair.log 2>&1; then
-    refreshed_version="$(get_openclaw_version)"
-    echo "INFO: OpenClaw runtime repair succeeded (${runtime_version} -> ${refreshed_version:-$persisted_version})."
-    return 0
-  fi
-
-  echo "ERROR: Automatic runtime repair failed; startup will continue with bundled OpenClaw $runtime_version."
-  echo "ERROR: Review /tmp/openclaw-runtime-repair.log and rerun 'openclaw update' or 'npm install -g openclaw@${persisted_version}' once connectivity is available."
-  return 0
-}
-
-repair_runtime_version_mismatch
 
 # Bootstrap minimal OpenClaw config ONLY if missing.
 # We do not overwrite or patch existing configs; onboarding owns everything else.
