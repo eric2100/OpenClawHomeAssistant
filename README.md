@@ -1,51 +1,17 @@
-# OpenClaw Assistant – Home Assistant App/Add-on
+# OpenClaw Assistant－流浪翰自製加強版
 
-## [Join our Discord Server!](https://discord.gg/xeHeKu9jYp)
-<img width="1038" height="597" alt="image" src="https://github.com/user-attachments/assets/6dae3918-7bad-4e89-9695-c7f549e8abda" />
-<img width="1536" height="542" alt="ChatGPT Image Feb 25, 2026, 11_37_02 PM" src="https://github.com/user-attachments/assets/ea662d87-5414-4c01-ac48-cb8f731a4988" />
+在 Home Assistant OS 執行 OpenClaw Gateway，可使用網頁終端機、Skills 和 Assist 對話整合。設定、工作區與使用者資料保存在附加元件的持久儲存空間。
 
+## 支援的架構
 
-### OpenClaw Home Assistant integration is available now!  https://github.com/techartdev/OpenClawHomeAssistantIntegration
+- `amd64`
+- `aarch64`，例如使用 64 位元 Home Assistant OS 的 Raspberry Pi 4 或 5
 
-This repository contains a Home Assistant add-on that runs **OpenClaw** inside **Home Assistant OS (HAOS)**.
+## 安裝與文件
 
-> Upstream rename history (FYI): clawdbot → moltbot → **openclaw** (final).
+- [繁體中文安裝與首次設定](openclaw_assistant/DOCS.md)
+- [完整技術文件](DOCS.md)
+- [版本紀錄](openclaw_assistant/CHANGELOG.md)
+- [安全說明](SECURITY.md)
 
-## Key Features
-
-- **AI Gateway** — OpenClaw server with chat, skills, and automation capabilities
-- **Web Terminal** — browser-based terminal embedded in Home Assistant
-- **Assist Pipeline** — use OpenClaw as a conversation agent via the OpenAI-compatible API
-- **Browser Automation** — Chromium included for web scraping and automation skills
-- **Proxy Support** — optional outbound `http_proxy` setting for HTTP/HTTPS traffic
-- **Persistent Storage** — skills, config, and workspace survive add-on updates
-- **Bundled Tools** — git, vim, nano, bat, fd, ripgrep, curl, jq, python3, pnpm, Homebrew
-
-## Supported Architectures
-
-| Architecture | Supported |
-|---|---|
-| amd64 | ✅ |
-| aarch64 (RPi 4/5) | ✅ |
-
-## Documentation
-
-- **[Full documentation →](DOCS.md)** — installation, configuration, use cases, troubleshooting, and more
-- **[Security Risks & Disclaimer →](SECURITY.md)** — important risks to understand before using this add-on
-
-## Install
-
-1. Home Assistant → **Settings → Add-ons → Add-on store**
-2. **⋮ → Repositories**
-3. Add this repo:
-   - `https://github.com/techartdev/OpenClawHomeAssistant`
-4. Install **OpenClaw Assistant**
-
-## Star History
-
-[![Star History Chart](https://star-history.dera.page/svg?repos=techartdev/OpenClawHomeAssistant&type=date&legend=top-left)](https://star-history.dera.page/#techartdev/OpenClawHomeAssistant&type=date&legend=top-left)
-
-## Support / Donations
-
-If you find this useful and you want to bring me a coffee to make more useful things, or support the project, use the link below:
-- https://revolut.me/vanyo6dhw
+原版附加元件由 Vanyo Vanev（techartdev）開發。本專案依 [MIT 授權](LICENSE) 維護。
