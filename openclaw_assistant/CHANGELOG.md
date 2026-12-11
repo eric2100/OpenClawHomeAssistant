@@ -1,3 +1,8 @@
+## 2026.12.8-1
+
+- 更新 OpenClaw 核心至 2026.12.8（待相容性驗證）。
+- 流浪翰自製加強版：保留原有 slug 與設定結構。
+
 # Changelog
 
 All notable changes to the OpenClaw Assistant Home Assistant Add-on will be documented in this file.
