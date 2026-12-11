@@ -149,6 +149,7 @@ ENV ADDON_VERSION=${BUILD_VERSION}
 COPY run.sh /run.sh
 COPY oc_config_helper.py /oc_config_helper.py
 COPY oc_upgrade.py /oc_upgrade.py
+COPY oc_disk.py /oc_disk.py
 COPY render_nginx.py /render_nginx.py
 COPY oc-cleanup.sh /usr/local/bin/oc-cleanup
 COPY oc-gateway /usr/local/bin/oc-gateway

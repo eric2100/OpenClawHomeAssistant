@@ -290,6 +290,14 @@ UPGRADE_HELPER="/oc_upgrade.py"
 if [ ! -f "$UPGRADE_HELPER" ]; then
   UPGRADE_HELPER="$(dirname "$0")/oc_upgrade.py"
 fi
+DISK_HELPER="/oc_disk.py"
+if [ ! -f "$DISK_HELPER" ]; then
+  DISK_HELPER="$(dirname "$0")/oc_disk.py"
+fi
+DISK_PRECHECK=$(python3 "$DISK_HELPER" /config)
+if [ -n "$DISK_PRECHECK" ]; then
+  echo "$DISK_PRECHECK"
+fi
 if ! python3 "$UPGRADE_HELPER" "$OPENCLAW_CONFIG_DIR" "$BUNDLED_CORE"; then
   exit 1
 fi
@@ -636,11 +644,17 @@ GW_RELAY_PID=""
 NGINX_PID=""
 TTYD_PID=""
 HEALTH_PID=""
+DISK_PID=""
 SHUTTING_DOWN="false"
 
 shutdown() {
   SHUTTING_DOWN="true"
   echo "Shutdown requested; stopping services..."
+
+  if [ -n "$DISK_PID" ]; then
+    kill -TERM "$DISK_PID" 2>/dev/null || true
+    wait "$DISK_PID" 2>/dev/null || true
+  fi
 
   if [ -n "${HEALTH_PID}" ] && kill -0 "${HEALTH_PID}" >/dev/null 2>&1; then
     kill -TERM "${HEALTH_PID}" >/dev/null 2>&1 || true
@@ -1354,6 +1368,9 @@ if [ "$HA_HEALTH_SENSORS" = "true" ] || [ "$HA_HEALTH_SENSORS" = "1" ]; then
 else
   echo "INFO: ha_health_sensors=false; not publishing Home Assistant sensor entities."
 fi
+
+python3 "$DISK_HELPER" /config "$DISK_PRECHECK" &
+DISK_PID=$!
 
 # Keep add-on alive even if gateway/node runtime restarts itself (e.g. during onboarding).
 # If runtime exits unexpectedly, restart it while nginx/ttyd stay up.
