@@ -163,3 +163,26 @@ wait_for job_exists ci-legacy-job
 check_sqlite
 stop
 echo '::endgroup::'
+
+echo '::group::Restore the pre-upgrade archive and run the previous stable add-on'
+docker run --rm --network none --platform "$platform" --entrypoint bash \
+  --mount "type=bind,source=$scratch/upgrade/config,target=/config" \
+  openclaw-candidate -euc '
+    backup_dir=/config/.openclaw/upgrade-backups
+    archive=$(jq -er .archive "$backup_dir/transition.json")
+    checksum=$(jq -er .sha256 "$backup_dir/transition.json")
+    printf "%s  %s\n" "$checksum" "$backup_dir/$archive" | sha256sum --check -
+    mv /config/.openclaw /config/.openclaw-after-upgrade
+    mkdir -m 700 /config/.openclaw
+    tar -xzf "/config/.openclaw-after-upgrade/upgrade-backups/$archive" -C /config/.openclaw
+  '
+start openclaw-previous upgrade
+wait_for healthy
+wait_for job_exists ci-legacy-job
+if job_exists ci-run-after-upgrade; then
+  echo "Post-upgrade schedule appeared in restored pre-upgrade storage" >&2
+  exit 1
+fi
+check_sqlite
+stop
+echo '::endgroup::'
