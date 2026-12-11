@@ -1,0 +1,36 @@
+name: Check OpenClaw stable releases
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: openclaw-stable-updates
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.repository == 'eric2100/OpenClawHomeAssistant'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: candidate
+          persist-credentials: false
+      - name: Compare official stable release with the candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          current=$(python3 scripts/check_openclaw.py --current)
+          latest=$(python3 scripts/check_openclaw.py)
+          if [[ -n "$latest" ]]; then
+            echo "OpenClaw ${latest} is available (bundled: ${current})."
+          else
+            echo "No newer official OpenClaw release (bundled: ${current})."
+          fi
