@@ -53,11 +53,11 @@ cli() {
 }
 
 job_exists() {
-  cli cron list --json | jq -e --arg name "$1" '.jobs | any(.name == $name)'
+  cli cron list --all --json | jq -e --arg name "$1" '.jobs | any(.name == $name)'
 }
 
 scheduled_command_ran() {
-  docker exec "$container" grep -qx 'scheduler-ok' /config/clawd/ci-schedule-marker
+  docker exec "$container" grep -xc 'scheduler-ok' /config/clawd/ci-schedule-marker | grep -qx 1
 }
 
 check_sqlite() {
@@ -69,6 +69,8 @@ from pathlib import Path
 root = Path("/config/.openclaw")
 checked = 0
 for path in root.rglob("*"):
+    if path.relative_to(root).parts[0] == "tmp":
+        continue
     if not path.is_file() or path.suffix not in (".db", ".sqlite", ".sqlite3"):
         continue
     with path.open("rb") as db:
@@ -130,7 +132,7 @@ wait_for healthy
 wait_for job_exists ci-legacy-job
 docker exec "$container" grep -qxF '用於相容性測試的假資料' /config/clawd/MEMORY.md
 docker exec "$container" grep -qxF 'name: ci-fixture' /config/.openclaw/skills/ci-fixture/SKILL.md
-cli cron add --name ci-run-after-upgrade --at 10s --keep-after-run \
+cli cron add --name ci-run-after-upgrade --at 10s --keep-after-run --no-deliver \
   --command "printf 'scheduler-ok\\n' >> /config/clawd/ci-schedule-marker" >/dev/null
 wait_for scheduled_command_ran
 check_sqlite

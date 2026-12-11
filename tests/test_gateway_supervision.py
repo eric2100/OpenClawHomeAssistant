@@ -17,19 +17,19 @@ class GatewaySupervisionTests(unittest.TestCase):
         result = self.bash("""
           gateway_argv /usr/bin/node /usr/bin/openclaw gateway run
           gateway_argv 'openclaw-gateway              '
-          ! gateway_argv /usr/bin/node /usr/bin/openclaw gateway probe
-          ! gateway_argv /usr/bin/node /tmp/openclaw-tests.js gateway run
-          ! gateway_argv /usr/bin/grep openclaw-gateway
+          if gateway_argv /usr/bin/node /usr/bin/openclaw gateway probe; then exit 1; fi
+          if gateway_argv /usr/bin/node /tmp/openclaw-tests.js gateway run; then exit 1; fi
+          if gateway_argv /usr/bin/grep openclaw-gateway; then exit 1; fi
         """)
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_requires_consecutive_failures_and_respects_startup_grace(self):
         result = self.bash("""
-          ! gateway_should_recover 119 3 false
-          ! gateway_should_recover 120 2 false
+          if gateway_should_recover 119 3 false; then exit 1; fi
+          if gateway_should_recover 120 2 false; then exit 1; fi
           gateway_should_recover 120 3 false
           gateway_should_recover 25 3 true
-          ! gateway_should_recover 1000 0 true
+          if gateway_should_recover 1000 0 true; then exit 1; fi
         """)
         self.assertEqual(result.returncode, 0, result.stderr)
 
