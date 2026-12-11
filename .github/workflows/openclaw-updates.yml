@@ -2,7 +2,7 @@ name: Check OpenClaw stable releases
 
 on:
   schedule:
-    - cron: "17 * * * *"
+    - cron: "29 * * * *"
   workflow_dispatch:
 
 permissions:
