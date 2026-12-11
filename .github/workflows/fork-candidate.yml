@@ -1,10 +1,13 @@
 name: Fork candidate validation
+
 on:
   pull_request:
-    branches: [main]
+    branches: [main, candidate]
   workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
   build:
     strategy:
@@ -13,20 +16,36 @@ jobs:
         include:
           - arch: amd64
             platform: linux/amd64
+            runner: ubuntu-24.04
           - arch: aarch64
             platform: linux/arm64
-    runs-on: ubuntu-latest
-    timeout-minutes: 120
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      ARCH: ${{ matrix.arch }}
+      PLATFORM: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
-      - run: |
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Repository tests
+        run: |
           bash -n openclaw_assistant/run.sh
           python3 -m py_compile openclaw_assistant/oc_config_helper.py openclaw_assistant/render_nginx.py
-      - uses: docker/setup-qemu-action@v3
+          python3 -B -m unittest discover -s tests
       - uses: docker/setup-buildx-action@v3
       - name: Build candidate
-        run: |
-          docker buildx build --load --platform "${{ matrix.platform }}" --build-arg BUILD_FROM=ghcr.io/home-assistant/${{ matrix.arch }}-base-debian:bookworm --build-arg BUILD_VERSION=2026.12.8-1 -t openclaw-candidate openclaw_assistant
+        run: bash scripts/build_candidate.sh "$ARCH" "$PLATFORM"
       - name: Offline CLI smoke test
         run: |
-          docker run --rm --network none --platform "${{ matrix.platform }}" --entrypoint bash openclaw-candidate -ec 'node --version; openclaw --version | grep -F 2026.12.8; openclaw gateway --help; nginx -v; python3 --version'
+          core="$(python3 scripts/check_openclaw.py --current)"
+          docker run --rm --network none --platform "$PLATFORM" --env EXPECTED_CORE="$core" \
+            --entrypoint bash openclaw-candidate -ec '
+              node --version
+              test "$(openclaw --version | awk "{ print \$2 }")" = "$EXPECTED_CORE"
+              openclaw gateway --help
+              nginx -v
+              python3 --version
+            '
