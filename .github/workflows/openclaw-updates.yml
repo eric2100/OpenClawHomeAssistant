@@ -52,3 +52,11 @@ jobs:
           if [[ -n "$url" ]]; then
             echo "url=$url" >> "$GITHUB_OUTPUT"
           fi
+      - name: Notify Telegram about the update PR
+        if: steps.update.outputs.url != ''
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          VERSION: ${{ steps.upstream.outputs.version }}
+          UPDATE_URL: ${{ steps.update.outputs.url }}
+        run: python3 scripts/notify_telegram.py "$(printf 'OpenClaw %s 更新 PR 已建立\n%s' "$VERSION" "$UPDATE_URL")"
