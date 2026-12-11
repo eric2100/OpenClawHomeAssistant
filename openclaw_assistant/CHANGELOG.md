@@ -1,3 +1,19 @@
+## 2026.12.8-2
+
+- 將網頁終端機首頁、全頁終端機標題、狀態卡、操作按鈕和設定說明翻成台灣繁體中文。
+- 更新 Gateway 配對與 HTTPS 憑證指引，並在反向代理指南中顯示實際的 Gateway 後端連接埠。
+- 磁碟用量偏高、空間不足及讀不到用量時，各自顯示對應提示。
+
+## 2026.12.8-1
+
+- 封裝 OpenClaw 2026.12.8，支援 amd64 和 aarch64，使用 Node.js 24.22.1 以上的 24.x 版本。
+- 提供台灣繁體中文設定名稱、說明、選項與安裝指南，延用原版設定鍵及附加元件 slug。
+- 每小時檢查 OpenClaw 官方正式版，核對 npm 後建立更新分支及 PR。可透過 GitHub Secrets 啟用 Telegram 更新通知。
+- 在兩個架構建置與測試 Docker 映像，驗證 Gateway、SQLite、排程、重新啟動及回復。候選版發布只接受雙架構測試通過的同一筆提交。
+- 升級前建立並驗證狀態備份，保留 SQLite、排程及 Skills。回復較早核心時請搭配升級前的資料。
+- 磁碟用量達 90% 或可用空間低於 1 GiB 時記錄預警。Gateway 持續無回應時會重啟，終端機與 Ingress 維持服務。
+- 提供原版設定、Skills、記憶與排程移轉指南，保留 0.5.99 的還原路徑。
+
 # Changelog
 
 All notable changes to the OpenClaw Assistant Home Assistant Add-on will be documented in this file.

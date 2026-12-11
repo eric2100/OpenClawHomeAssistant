@@ -127,24 +127,16 @@ EFFECTIVE_PROFILE="$RESOURCE_PROFILE"
 
 if [ "$RESOURCE_PROFILE" = "auto" ]; then
   RESOURCE_PROFILE_SOURCE="auto-detected"
-  case "$HOST_ARCH" in
-    armv6*|armv7*)
-      # 32-bit ARM is Pi 3 / Pi Zero class hardware regardless of reported RAM.
-      EFFECTIVE_PROFILE="low"
-      ;;
-    *)
-      if [ "$MEM_TOTAL_MB" -gt 0 ] && [ "$MEM_TOTAL_MB" -lt 2048 ]; then
-        EFFECTIVE_PROFILE="low"
-      elif [ "$MEM_TOTAL_MB" -gt 0 ] && [ "$MEM_TOTAL_MB" -lt 6144 ]; then
-        EFFECTIVE_PROFILE="balanced"
-      elif [ "$MEM_TOTAL_MB" -eq 0 ]; then
-        # Unreadable /proc/meminfo — assume the conservative middle ground.
-        EFFECTIVE_PROFILE="balanced"
-      else
-        EFFECTIVE_PROFILE="high"
-      fi
-      ;;
-  esac
+  if [ "$MEM_TOTAL_MB" -gt 0 ] && [ "$MEM_TOTAL_MB" -lt 2048 ]; then
+    EFFECTIVE_PROFILE="low"
+  elif [ "$MEM_TOTAL_MB" -gt 0 ] && [ "$MEM_TOTAL_MB" -lt 6144 ]; then
+    EFFECTIVE_PROFILE="balanced"
+  elif [ "$MEM_TOTAL_MB" -eq 0 ]; then
+    # Unreadable /proc/meminfo — assume the conservative middle ground.
+    EFFECTIVE_PROFILE="balanced"
+  else
+    EFFECTIVE_PROFILE="high"
+  fi
 fi
 
 # Heap budget as a share of total RAM, clamped to a sane band per profile.
@@ -283,6 +275,32 @@ export HOME=/config
 export OPENCLAW_CONFIG_DIR=/config/.openclaw
 export OPENCLAW_WORKSPACE_DIR=/config/clawd
 export XDG_CONFIG_HOME=/config
+
+# Hold the lock and verify a pre-upgrade archive before changing persistent data.
+mkdir -p "$OPENCLAW_CONFIG_DIR"
+STARTUP_LOCK="$OPENCLAW_CONFIG_DIR/gateway.start.lock"
+exec 9>"$STARTUP_LOCK"
+if ! flock -n 9; then
+  echo "ERROR: Another OpenClaw instance owns the startup lock."
+  exit 1
+fi
+
+BUNDLED_CORE=$(openclaw --version | sed -n '1s/^OpenClaw \([0-9.]*\).*/\1/p')
+UPGRADE_HELPER="/oc_upgrade.py"
+if [ ! -f "$UPGRADE_HELPER" ]; then
+  UPGRADE_HELPER="$(dirname "$0")/oc_upgrade.py"
+fi
+DISK_HELPER="/oc_disk.py"
+if [ ! -f "$DISK_HELPER" ]; then
+  DISK_HELPER="$(dirname "$0")/oc_disk.py"
+fi
+DISK_PRECHECK=$(python3 "$DISK_HELPER" /config)
+if [ -n "$DISK_PRECHECK" ]; then
+  echo "$DISK_PRECHECK"
+fi
+if ! python3 "$UPGRADE_HELPER" "$OPENCLAW_CONFIG_DIR" "$BUNDLED_CORE"; then
+  exit 1
+fi
 
 mkdir -p /config/.openclaw /config/.openclaw/identity /config/clawd /config/keys /config/secrets
 
@@ -544,119 +562,6 @@ fi
 mkdir -p /config/.openclaw/agents || true
 
 # ------------------------------------------------------------------------------
-# SINGLE-INSTANCE GUARD (prevents multiple gateway runs racing each other)
-# ------------------------------------------------------------------------------
-STARTUP_LOCK="/config/.openclaw/gateway.start.lock"
-exec 9>"$STARTUP_LOCK"
-if ! flock -n 9; then
-  echo "ERROR: Another instance appears to be running (could not acquire $STARTUP_LOCK)."
-  echo "If this is wrong, check for stuck processes or remove the lock file."
-  exit 1
-fi
-
-# ------------------------------------------------------------------------------
-# Upgrade-state backup
-#
-# OpenClaw 2026.9.5 upgrades the persistent agent databases to schema 21. Older
-# OpenClaw builds cannot open that schema, so a config-only snapshot is not
-# enough to make an add-on rollback safe. Before the gateway starts a version we
-# have not started before, archive the migration-sensitive state while the old
-# gateway is down. The archive deliberately excludes regenerable/bulky content
-# (skills, media, npm, logs and previous archives), but retains the config,
-# SQLite databases (including WAL/SHM files), agents, pairing and channel state.
-#
-# The version marker is written only after a complete archive. If this backup
-# fails we refuse to start the new gateway: letting it migrate first would make
-# the promised rollback path dishonest.
-# ------------------------------------------------------------------------------
-OPENCLAW_UPGRADE_BACKUP_DIR="${OPENCLAW_CONFIG_DIR}/upgrade-backups"
-OPENCLAW_UPGRADE_BACKUP_KEEP=3
-
-openclaw_runtime_version() {
-  openclaw --version 2>/dev/null | sed -n 's/^OpenClaw \([0-9][0-9.]*\).*/\1/p' | head -n1
-}
-
-has_upgrade_sensitive_state() {
-  [ -f "${OPENCLAW_CONFIG_DIR}/openclaw.json" ] || \
-    [ -d "${OPENCLAW_CONFIG_DIR}/state" ] || \
-    { [ -d "${OPENCLAW_CONFIG_DIR}/agents" ] && \
-      [ -n "$(find "${OPENCLAW_CONFIG_DIR}/agents" -mindepth 1 -print -quit 2>/dev/null)" ]; }
-}
-
-prune_upgrade_backups() {
-  local stale
-  mapfile -t stale < <(find "$OPENCLAW_UPGRADE_BACKUP_DIR" -maxdepth 1 -type f -name 'openclaw-state-*.tar.gz' -printf '%f\n' 2>/dev/null | sort -r | tail -n +$((OPENCLAW_UPGRADE_BACKUP_KEEP + 1)))
-  for stale in "${stale[@]}"; do
-    rm -f "${OPENCLAW_UPGRADE_BACKUP_DIR}/${stale}" || \
-      echo "WARN: Could not prune old upgrade backup ${stale}."
-  done
-}
-
-backup_state_before_upgrade() {
-  local version marker stamp archive temporary
-  version="$(openclaw_runtime_version)"
-  if [ -z "$version" ]; then
-    echo "ERROR: Could not determine the bundled OpenClaw version; refusing an unprotected startup."
-    return 1
-  fi
-
-  if ! has_upgrade_sensitive_state; then
-    echo "INFO: No existing OpenClaw state; no upgrade-state backup needed."
-    return 0
-  fi
-
-  if ! mkdir -p "$OPENCLAW_UPGRADE_BACKUP_DIR"; then
-    echo "ERROR: Could not create the upgrade-backup directory."
-    return 1
-  fi
-  marker="${OPENCLAW_UPGRADE_BACKUP_DIR}/started-${version}"
-  if [ -f "$marker" ]; then
-    echo "INFO: Upgrade-state backup already recorded for OpenClaw ${version}."
-    return 0
-  fi
-
-  stamp="$(date -u +%Y%m%d-%H%M%S)"
-  archive="${OPENCLAW_UPGRADE_BACKUP_DIR}/openclaw-state-${stamp}-before-${version}.tar.gz"
-  temporary="${archive}.tmp"
-  rm -f "$temporary"
-
-  echo "INFO: Creating pre-upgrade state backup for OpenClaw ${version}..."
-  if ! tar -C "$OPENCLAW_CONFIG_DIR" \
-      --exclude='./upgrade-backups' \
-      --exclude='./media' \
-      --exclude='./npm' \
-      --exclude='./skills' \
-      --exclude='./logs' \
-      --exclude='./.cache' \
-      -czf "$temporary" .; then
-    rm -f "$temporary"
-    echo "ERROR: Could not create pre-upgrade state backup."
-    return 1
-  fi
-
-  if ! mv "$temporary" "$archive"; then
-    rm -f "$temporary"
-    echo "ERROR: Could not finalize the pre-upgrade state backup."
-    return 1
-  fi
-  chmod 600 "$archive" 2>/dev/null || true
-  if ! printf '%s\n' "$archive" > "$marker"; then
-    echo "ERROR: Could not record the completed pre-upgrade state backup."
-    return 1
-  fi
-  chmod 600 "$marker" 2>/dev/null || true
-  prune_upgrade_backups
-  echo "INFO: Saved pre-upgrade state backup: ${archive}."
-  return 0
-}
-
-if ! backup_state_before_upgrade; then
-  echo "ERROR: OpenClaw was not started, so its persistent state remains unchanged."
-  echo "ERROR: Free disk space or repair permissions, then restart the add-on."
-  exit 1
-fi
-
-# ------------------------------------------------------------------------------
 # Session lock cleanup helpers
 # ------------------------------------------------------------------------------
 
@@ -739,11 +644,17 @@ GW_RELAY_PID=""
 NGINX_PID=""
 TTYD_PID=""
 HEALTH_PID=""
+DISK_PID=""
 SHUTTING_DOWN="false"
 
 shutdown() {
   SHUTTING_DOWN="true"
   echo "Shutdown requested; stopping services..."
+
+  if [ -n "$DISK_PID" ]; then
+    kill -TERM "$DISK_PID" 2>/dev/null || true
+    wait "$DISK_PID" 2>/dev/null || true
+  fi
 
   if [ -n "${HEALTH_PID}" ] && kill -0 "${HEALTH_PID}" >/dev/null 2>&1; then
     kill -TERM "${HEALTH_PID}" >/dev/null 2>&1 || true
@@ -785,69 +696,6 @@ if ! command -v openclaw >/dev/null 2>&1; then
   echo "ERROR: openclaw is not installed."
   exit 1
 fi
-
-get_openclaw_version() {
-  local raw
-  raw="$(openclaw --version 2>/dev/null | head -n 1 || true)"
-  printf '%s\n' "$raw" | grep -oE '[0-9]{4}\.[0-9]+\.[0-9]+' | head -n 1 || true
-}
-
-version_is_less_than() {
-  local left="$1"
-  local right="$2"
-  [ -n "$left" ] && [ -n "$right" ] && [ "$left" != "$right" ] && \
-    [ "$(printf '%s\n%s\n' "$left" "$right" | sort -V | head -n 1)" = "$left" ]
-}
-
-repair_runtime_version_mismatch() {
-  local config_path="/config/.openclaw/openclaw.json"
-  local runtime_version persisted_version refreshed_version
-
-  if [ ! -f "$config_path" ]; then
-    return 0
-  fi
-
-  runtime_version="$(get_openclaw_version)"
-  persisted_version="$(python3 - "$config_path" <<'PY'
-import json
-import sys
-from pathlib import Path
-
-path = Path(sys.argv[1])
-try:
-    data = json.loads(path.read_text(encoding="utf-8"))
-except Exception:
-    print("", end="")
-    raise SystemExit(0)
-
-value = data.get("meta", {}).get("lastTouchedVersion", "")
-print(value if isinstance(value, str) else "", end="")
-PY
-)"
-
-  if [ -z "$runtime_version" ] || [ -z "$persisted_version" ]; then
-    return 0
-  fi
-
-  if ! version_is_less_than "$runtime_version" "$persisted_version"; then
-    return 0
-  fi
-
-  echo "WARN: Persisted OpenClaw config was last written by newer version $persisted_version, but bundled runtime is $runtime_version."
-  echo "WARN: Attempting one-time runtime repair so the gateway can start after add-on rebuilds or Home Assistant OS updates."
-
-  if npm install -g "openclaw@${persisted_version}" >/tmp/openclaw-runtime-repair.log 2>&1; then
-    refreshed_version="$(get_openclaw_version)"
-    echo "INFO: OpenClaw runtime repair succeeded (${runtime_version} -> ${refreshed_version:-$persisted_version})."
-    return 0
-  fi
-
-  echo "ERROR: Automatic runtime repair failed; startup will continue with bundled OpenClaw $runtime_version."
-  echo "ERROR: Review /tmp/openclaw-runtime-repair.log and rerun 'openclaw update' or 'npm install -g openclaw@${persisted_version}' once connectivity is available."
-  return 0
-}
-
-repair_runtime_version_mismatch
 
 # Bootstrap minimal OpenClaw config ONLY if missing.
 # We do not overwrite or patch existing configs; onboarding owns everything else.
@@ -1280,52 +1128,11 @@ stop_gw_relay() {
   fi
 }
 
-# Find a running gateway daemon's PID using multiple detection methods.
-# Used by the supervisor loop to detect self-restarts (SIGUSR1) without
-# spawning duplicate gateway instances that collide on the port.
-#
-# Three tiers, tried in order of reliability:
-#   1. Port ownership via `ss -tlnp` — authoritative, but only works once
-#      the daemon has bound the port (can take 20+ s on Pi hardware).
-#   2. Process title via `pgrep -f openclaw-gateway` — works after Node.js
-#      sets process.title, which also happens late during init.
-#   3. /proc cmdline scan — catches the daemon IMMEDIATELY after fork,
-#      before title or port bind, by matching "openclaw" in the cmdline.
-#      Excludes known PIDs (nginx, ttyd, relay, our shell, old GW_PID).
-#
-# Returns the PID on stdout and exit 0, or exits with code 1 if nothing found.
-find_gateway_daemon_pid() {
-  local pid=""
-
-  # Tier 1: port ownership (authoritative once port is bound)
-  pid=$(ss -tlnp 2>/dev/null \
-    | grep ":${GATEWAY_INTERNAL_PORT} " \
-    | sed -n 's/.*pid=\([0-9]*\).*/\1/p' \
-    | head -1)
-  [ -n "$pid" ] && { echo "$pid"; return 0; }
-
-  # Tier 2: process title (after Node sets process.title)
-  pid=$(pgrep -f "openclaw-gateway" 2>/dev/null | head -1)
-  [ -n "$pid" ] && { echo "$pid"; return 0; }
-
-  # Tier 3: scan /proc for any openclaw process we don't already know about.
-  # The daemon's cmdline (e.g. node /usr/.../openclaw/...) contains "openclaw"
-  # from the moment it is forked, even before process.title is set.
-  local known=" ${NGINX_PID:-0} ${TTYD_PID:-0} ${GW_RELAY_PID:-0} ${GW_PID:-0} $$ "
-  local f cand
-  for f in /proc/[0-9]*/cmdline; do
-    [ -r "$f" ] || continue
-    if tr '\0' ' ' < "$f" 2>/dev/null | grep -q "openclaw"; then
-      cand="${f#/proc/}"
-      cand="${cand%%/*}"
-      case "$known" in *" $cand "*) continue ;; esac
-      echo "$cand"
-      return 0
-    fi
-  done
-
-  return 1
-}
+GW_WATCH_HELPER="/oc_gateway_watch.sh"
+if [ ! -f "$GW_WATCH_HELPER" ]; then
+  GW_WATCH_HELPER="$(dirname "$0")/oc_gateway_watch.sh"
+fi
+source "$GW_WATCH_HELPER"
 
 if ! start_openclaw_runtime; then
   exit 1
@@ -1366,7 +1173,7 @@ if [ "$ENABLE_TERMINAL" = "true" ] || [ "$ENABLE_TERMINAL" = "1" ]; then
     echo ""
   fi
   echo "Starting web terminal (ttyd) on 127.0.0.1:${TERMINAL_PORT} ..."
-  ttyd -W -i 127.0.0.1 -p "${TERMINAL_PORT}" -b /terminal bash &
+  ttyd -W -i 127.0.0.1 -p "${TERMINAL_PORT}" -b /terminal -t 'titleFixed=OpenClaw 網頁終端機' bash &
   TTYD_PID=$!
   echo "$TTYD_PID" > "$TTYD_PID_FILE"
   echo "ttyd started with PID $TTYD_PID"
@@ -1521,27 +1328,14 @@ else
   echo "INFO: ha_health_sensors=false; not publishing Home Assistant sensor entities."
 fi
 
+python3 "$DISK_HELPER" /config "$DISK_PRECHECK" &
+DISK_PID=$!
+
 # Keep add-on alive even if gateway/node runtime restarts itself (e.g. during onboarding).
 # If runtime exits unexpectedly, restart it while nginx/ttyd stay up.
 #
-# Design notes (issue #95):
-#   `openclaw gateway run` is a thin wrapper that spawns `openclaw-gateway` as a
-#   long-running daemon and then exits. When the gateway self-restarts (SIGUSR1 /
-#   `openclaw gateway restart`), the old daemon exits and a NEW daemon is forked —
-#   the new PID is NOT a child of this shell so `wait` cannot block on it.
-#
-#   The new daemon can take 20-30 seconds to initialise on low-power hardware
-#   (Pi / eMMC). During that time its process.title and port binding are not yet
-#   visible, but the process itself exists in /proc with "openclaw" in its cmdline.
-#
-#   Strategy:
-#     1. `wait` for our child (the wrapper). After it exits, use
-#        `find_gateway_daemon_pid` (port → pgrep → /proc scan) with retries
-#        to find the daemon. If found → re-track and poll with `kill -0`.
-#     2. When the re-tracked daemon eventually exits (crash or another restart),
-#        `kill -0` fails, we check again for a live daemon to re-track.
-#     3. Before any supervisor-initiated restart, do a final port-occupancy
-#        guard to prevent launching a duplicate.
+# Track authenticated process identity across self-restarts. Only a local
+# Gateway receives HTTP probes, since remote mode supervises a node client.
 GW_IS_CHILD=true   # true only when GW_PID was started by us (can use `wait`)
 
 # Consecutive failed starts, used for restart backoff (reset once a boot sticks).
@@ -1584,18 +1378,35 @@ attempt_doctor_fix() {
 
 while true; do
   GW_START_SECONDS=$SECONDS
+  GW_FAILURES=0
+  GW_SEEN_HEALTHY=false
+  while kill -0 "$GW_PID" 2>/dev/null; do
+    if [ "$SHUTTING_DOWN" = "true" ]; then break 2; fi
+    if [ "$GATEWAY_MODE" = "local" ] && {
+      [ "$GATEWAY_BIND_MODE" != "tailnet" ] ||
+        { [ -n "$GW_RELAY_PID" ] && kill -0 "$GW_RELAY_PID" 2>/dev/null; }
+    }; then
+      # Tailnet mode reaches the local Gateway through the existing relay.
+      if curl --noproxy '*' -fsS --max-time 3 "http://127.0.0.1:${GATEWAY_INTERNAL_PORT}/healthz" >/dev/null 2>&1; then
+        GW_SEEN_HEALTHY=true
+        GW_FAILURES=0
+      else
+        GW_FAILURES=$((GW_FAILURES + 1))
+        if gateway_should_recover "$((SECONDS - GW_START_SECONDS))" "$GW_FAILURES" "$GW_SEEN_HEALTHY"; then
+          gw_owner=$(find_gateway_daemon_pid || true)
+          if [ -n "$gw_owner" ] && gw_identity=$(gateway_identity "$gw_owner"); then
+            echo "WARN: Gateway health probe failed repeatedly; restarting PID $gw_owner."
+            stop_unresponsive_gateway "$gw_owner" "$gw_identity" || true
+            GW_FAILURES=0
+          fi
+        fi
+      fi
+    fi
+    sleep 5
+  done
+  GW_EXIT_CODE=0
   if [ "$GW_IS_CHILD" = "true" ]; then
-    # Efficient blocking wait on our child process.
-    GW_EXIT_CODE=0
-    wait "${GW_PID}" 2>/dev/null || GW_EXIT_CODE=$?
-  else
-    # GW_PID is NOT our child (re-tracked after a self-restart).
-    # Poll with kill -0 until it exits.
-    while kill -0 "$GW_PID" 2>/dev/null; do
-      if [ "$SHUTTING_DOWN" = "true" ]; then break 2; fi
-      sleep 5
-    done
-    GW_EXIT_CODE=0
+    wait "$GW_PID" 2>/dev/null || GW_EXIT_CODE=$?
   fi
 
   # Capture how long the runtime actually lived BEFORE the daemon-detection
@@ -1607,10 +1418,7 @@ while true; do
   fi
 
   # --- Detect self-restart ---------------------------------------------------
-  # Try up to 10 times (≈ 20 s) using all 3 tiers of find_gateway_daemon_pid.
-  # Tier 3 (/proc scan) usually finds the daemon on the very first attempt
-  # because the process exists immediately after fork, even before port bind
-  # or process.title. The retries cover edge cases on extremely slow I/O.
+  # Leave time for a replacement Gateway that has yet to bind the port.
   RESTARTED_PID=""
   if [ "$GATEWAY_MODE" != "remote" ]; then
     for _attempt in 1 2 3 4 5 6 7 8 9 10; do
@@ -1631,20 +1439,11 @@ while true; do
     continue
   fi
 
-  # --- Final port guard ------------------------------------------------------
-  # Even if all detection methods missed the daemon during the loop above,
-  # the port may now be bound (the daemon finished initialising while we slept).
-  # Never launch a duplicate if the port is occupied.
-  if [ "$GATEWAY_MODE" != "remote" ] && \
-     ss -tlnp 2>/dev/null | grep -q ":${GATEWAY_INTERNAL_PORT} "; then
-    PORT_PID=$(ss -tlnp 2>/dev/null \
-      | grep ":${GATEWAY_INTERNAL_PORT} " \
-      | sed -n 's/.*pid=\([0-9]*\).*/\1/p' \
-      | head -1 || true)
-    echo "INFO: Gateway port ${GATEWAY_INTERNAL_PORT} occupied by PID ${PORT_PID:-unknown}; monitoring."
-    GW_FAIL_STREAK=0
-    GW_PID="${PORT_PID:-$GW_PID}"
-    GW_IS_CHILD=false
+  # Never restart over an unrelated listener or signal a process we do not own.
+  stop_gw_relay
+  if [ "$GATEWAY_MODE" = "local" ] && [ -n "$(gateway_listener)" ]; then
+    echo "WARN: Gateway port ${GATEWAY_INTERNAL_PORT} is occupied; retrying detection in 15s."
+    sleep 15
     continue
   fi
 
@@ -1663,7 +1462,7 @@ while true; do
   fi
 
   # After a few quick failures, try the one-shot upgrade repair before backing off.
-  if [ "$GW_FAIL_STREAK" -ge 2 ] && attempt_doctor_fix; then
+  if [ "$GATEWAY_MODE" = "local" ] && [ "$GW_FAIL_STREAK" -ge 2 ] && attempt_doctor_fix; then
     GW_BACKOFF=2
   fi
 
@@ -1677,11 +1476,6 @@ while true; do
 
   echo "WARN: OpenClaw runtime exited with code ${GW_EXIT_CODE}. Restarting in ${GW_BACKOFF}s..."
   sleep "$GW_BACKOFF"
-
-  # Stop the loopback relay BEFORE restarting the gateway (tailnet mode only).
-  # The relay holds 127.0.0.1:GATEWAY_PORT — leaving it up causes the new gateway
-  # to detect the port as occupied and exit with code 1, re-entering the loop.
-  stop_gw_relay
 
   if ! start_openclaw_runtime; then
     echo "ERROR: Failed to restart OpenClaw runtime; retrying in 5s..."

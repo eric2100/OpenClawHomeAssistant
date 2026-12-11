@@ -1,12 +1,11 @@
-name: OpenClaw Assistant
-version: "0.5.99"
+name: OpenClaw Assistant－流浪翰自製加強版
+version: "2026.12.8-2"
 slug: openclaw_assistant
-description: Run OpenClaw Assistant (OpenClaw-compatible) as a Home Assistant add-on.
-url: https://github.com/techartdev/OpenClawHomeAssistant
+description: 在 Home Assistant 執行 OpenClaw Gateway，並提供網頁終端機及持久儲存。
+url: https://github.com/eric2100/OpenClawHomeAssistant
 arch:
   - amd64
   - aarch64
-  - armv7
 startup: services
 boot: auto
 init: false

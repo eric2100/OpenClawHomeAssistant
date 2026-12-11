@@ -10,8 +10,26 @@ Called by run.sh with the following env vars:
 """
 
 import os
+import re
 import subprocess
+from html import escape
 from pathlib import Path
+
+
+ACCESS_MODE_LABELS = {
+    'local_only': '僅限本機',
+    'lan_https': '區域網路 HTTPS',
+    'lan_reverse_proxy': '區域網路反向代理',
+    'tailnet_https': 'Tailscale HTTPS',
+    'custom': '自訂',
+}
+
+RESOURCE_PROFILE_LABELS = {
+    'auto': '自動',
+    'low': '低用量',
+    'balanced': '平衡',
+    'high': '高效能',
+}
 
 
 def main():
@@ -30,12 +48,15 @@ def main():
     disk_used = os.environ.get('DISK_USED', '')
     disk_avail = os.environ.get('DISK_AVAIL', '')
     disk_pct = os.environ.get('DISK_PCT', '')
+    disk_summary = '暫時無法取得磁碟用量'
+    if all((disk_total, disk_used, disk_avail)) and re.fullmatch(r'[0-9]+%', disk_pct):
+        disk_summary = f'磁碟已用 {disk_used}／{disk_total}（{disk_pct}），剩餘 {disk_avail}'
     nginx_log_level = os.environ.get('NGINX_LOG_LEVEL', 'minimal')
 
     # Resolved resource profile (run.sh turns `auto` into a concrete profile)
     resource_profile = os.environ.get('RESOURCE_PROFILE', 'auto')
     node_heap_mb = os.environ.get('NODE_HEAP_MB', '')
-    node_heap_label = f'{node_heap_mb} MB' if node_heap_mb else 'unlimited'
+    node_heap_label = f'上限 {node_heap_mb} MB' if node_heap_mb else '不設上限'
 
     # Token comes from environment (best-effort CLI query in run.sh)
     token = os.environ.get('GW_TOKEN', '')
@@ -115,13 +136,15 @@ def main():
     landing = landing.replace('__GATEWAY_PUBLIC_URL__', public_url)
     landing = landing.replace('__GW_PUBLIC_URL_PATH__', gw_path)
     landing = landing.replace('__ACCESS_MODE__', access_mode)
+    landing = landing.replace('__ACCESS_MODE_LABEL__', ACCESS_MODE_LABELS.get(access_mode, '未知模式'))
     landing = landing.replace('__HTTPS_PORT__', https_port if enable_https else '')
+    landing = landing.replace('__GATEWAY_PORT__', escape(internal_gw_port or '18789'))
+    landing = landing.replace('__DISK_SUMMARY__', escape(disk_summary))
     landing = landing.replace('__DISK_TOTAL__', disk_total)
-    landing = landing.replace('__DISK_USED__', disk_used)
     landing = landing.replace('__DISK_AVAIL__', disk_avail)
     landing = landing.replace('__DISK_PCT__', disk_pct)
-    landing = landing.replace('__RESOURCE_PROFILE__', resource_profile)
-    landing = landing.replace('__NODE_HEAP__', node_heap_label)
+    landing = landing.replace('__RESOURCE_PROFILE__', RESOURCE_PROFILE_LABELS.get(resource_profile, '未知模式'))
+    landing = landing.replace('__NODE_HEAP__', escape(node_heap_label))
 
     out_dir = Path('/etc/nginx/html')
     out_dir.mkdir(parents=True, exist_ok=True)

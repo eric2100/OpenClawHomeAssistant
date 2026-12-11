@@ -20,6 +20,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     python3 \
     cmake \
     nginx \
+    iproute2 \
     gnupg \
     build-essential \
     sudo \
@@ -54,9 +55,9 @@ RUN mkdir -p /etc/apt/keyrings \
     && rm -rf /var/lib/apt/lists/*
 
 # Install ttyd (web terminal) - not in Debian repos, download binary
-# Docker TARGETARCH: amd64, arm64, arm/v7 → ttyd filenames: x86_64, aarch64, armhf
+# Docker TARGETARCH: amd64, arm64 → ttyd filenames: x86_64, aarch64
 ARG TARGETARCH
-RUN ARCH=$(echo ${TARGETARCH:-$(dpkg --print-architecture)} | sed 's|arm64|aarch64|;s|arm/v7|armhf|;s|armv7|armhf|;s|amd64|x86_64|') \
+RUN ARCH=$(echo ${TARGETARCH:-$(dpkg --print-architecture)} | sed 's|arm64|aarch64|;s|amd64|x86_64|') \
     && echo "Downloading ttyd for arch: ${ARCH}" \
     && curl -fsSL "https://github.com/tsl0922/ttyd/releases/download/1.7.7/ttyd.${ARCH}" -o /usr/local/bin/ttyd \
     && chmod +x /usr/local/bin/ttyd
@@ -121,7 +122,7 @@ USER root
 # Bundle mcporter so Home Assistant MCP auto-configuration works out of the box.
 # The image now ships Node 24, so use the current mcporter line.
 RUN npm config set fund false && npm config set audit false \
-    && npm install -g openclaw@2026.11.12 node-llama-cpp@3.18.1 mcporter@0.12.3
+    && npm install -g openclaw@2026.12.8 node-llama-cpp@3.18.1 mcporter@0.12.3
 
 # Shell aliases and color options for interactive use
 RUN tee -a /etc/bash.bashrc <<'EOF'
@@ -148,6 +149,9 @@ ENV ADDON_VERSION=${BUILD_VERSION}
 
 COPY run.sh /run.sh
 COPY oc_config_helper.py /oc_config_helper.py
+COPY oc_upgrade.py /oc_upgrade.py
+COPY oc_disk.py /oc_disk.py
+COPY oc_gateway_watch.sh /oc_gateway_watch.sh
 COPY render_nginx.py /render_nginx.py
 COPY oc-cleanup.sh /usr/local/bin/oc-cleanup
 COPY oc-gateway /usr/local/bin/oc-gateway

@@ -33,7 +33,7 @@ The add-on container runs three services:
 | **ttyd** (Web terminal) | 7681 (configurable) | Provides a browser-based terminal for setup and management |
 
 When you open the add-on page in Home Assistant, nginx serves a landing page with:
-- An **Open Gateway Web UI** button (opens in a new tab — see [why](#4-accessing-the-gateway-web-ui))
+- An **開啟 Gateway 網頁介面** button (opens in a new tab — see [why](#4-accessing-the-gateway-web-ui))
 - An embedded **terminal** for running commands
 
 ### Key directories
@@ -56,14 +56,9 @@ When you open the add-on page in Home Assistant, nginx serves a landing page wit
 
 ## 2. Installation
 
-1. In Home Assistant, go to **Settings → Add-ons → Add-on store**
-2. Click ⋮ (top-right) → **Repositories** → paste one of:
-   - **Stable**: `https://github.com/techartdev/OpenClawHomeAssistant`
-   - **Dev/Experimental**: `https://github.com/techartdev/OpenClawHomeAssistant-dev`
-3. Find and install **OpenClaw Assistant**
-4. Click **Start**
+請見[台灣繁體中文安裝指引](openclaw_assistant/DOCS.md#安裝)。候選版支援 `amd64` 和 `aarch64`。
 
-**Supported architectures**: amd64, aarch64 (Raspberry Pi 4/5), armv7
+若從原版移轉，請依[移轉與還原指南](openclaw_assistant/MIGRATION.md)備份並移轉資料。
 
 ---
 
@@ -116,7 +111,7 @@ Save this token — you'll need it to access the Gateway Web UI and for API inte
    oc-gateway status
    ```
    > In this add-on, the gateway is supervised by `run.sh` (not systemd), so `openclaw gateway status` can show misleading service-manager warnings.
-2. Click the **Open Gateway Web UI** button on the landing page
+2. Click the **開啟 Gateway 網頁介面** button on the landing page
 3. If prompted for a token, paste the one from Step 2 or go to the Overview tab, paste the token in the 'Gateway Token' field and press Connect.
 
 ---
@@ -155,16 +150,16 @@ This is the simplest way to get secure LAN access, especially for phones and tab
 - The add-on generates a local CA certificate and a TLS server certificate
 - nginx listens on the gateway port (default 18789) with HTTPS on all interfaces
 - The gateway process itself binds to loopback on an internal port (gateway_port + 1)
-- The landing page shows a **Download CA Certificate** button
+- The landing page shows a **下載 CA 憑證** button
 
 **Phone/tablet setup (one-time):**
-1. Open the add-on page in HA and click **Download CA Certificate**
+1. Open the add-on page in HA and click **下載 CA 憑證**
 2. Install the certificate on your device:
    - **Android**: Settings → Security → Install certificate → CA certificate → select file
    - **iOS**: Open the `.crt` file → Install Profile → Settings → General → About → Certificate Trust Settings → enable the OpenClaw CA
 3. After installing the CA, your browser will trust the gateway without warnings
 
-> **Note**: If you skip CA installation, you can still access the gateway — just accept the browser's certificate warning once.
+> **If the browser shows a certificate warning:** verify that the URL is your Gateway's, then install and trust its CA before entering your Gateway token.
 
 ### Method B — HTTPS via external reverse proxy (tested recipe: NPM)
 
@@ -219,7 +214,7 @@ This is the practical flow users report as stable in HAOS.
 
 > **Why this flow**: `tailnet_https` in this add-on is a bind/auth preset. It does not automatically run `tailscale serve` inside OpenClaw.
 
-### Setting up the "Open Gateway Web UI" button
+### Setting up the "開啟 Gateway 網頁介面" button
 
 Set `gateway_public_url` in the add-on configuration to the URL where the gateway is reachable from your browser.
 
@@ -236,7 +231,7 @@ The first time a browser opens the Gateway Web UI it shows **Device pairing requ
 
 The "Gateway host" the message refers to is **the add-on container itself**, and the add-on's web terminal is a root shell on it — no SSH required.
 
-1. Open the add-on page in Home Assistant and use the embedded terminal (or **Open Terminal (full page)**).
+1. Open the add-on page in Home Assistant and use the embedded terminal (or **開啟全頁終端機**).
 2. List the pending request:
    ```sh
    openclaw devices list
@@ -297,7 +292,7 @@ All options are set via **Settings → Apps/Add-ons → OpenClaw Assistant → C
 | `gateway_bind_mode` | `loopback` / `lan` / `tailnet` | `loopback` | **loopback**: 127.0.0.1 only (secure). **lan**: all interfaces (LAN-accessible). **tailnet**: Tailscale interface only. Only applies when `gateway_mode` is `local` |
 | `gateway_port` | int | `18789` | Port for the gateway. Only applies when `gateway_mode` is `local` |
 | `access_mode` | `custom` / `local_only` / `lan_https` / `lan_reverse_proxy` / `tailnet_https` | `custom` | **Simplifies secure access setup.** `custom`: use individual settings (backward-compatible). `lan_https`: built-in HTTPS proxy for LAN (recommended for phones). `lan_reverse_proxy`: external reverse proxy. `tailnet_https`: Tailscale. `local_only`: Ingress only. See [Accessing the Gateway Web UI](#4-accessing-the-gateway-web-ui) |
-| `gateway_public_url` | string | _(empty)_ | Public URL for the "Open Gateway Web UI" button. Auto-constructed in `lan_https` mode if empty. Example: `https://192.168.1.119:18789`. In newer versions this origin is also merged into `gateway.controlUi.allowedOrigins` to reduce reverse-proxy origin errors. |
+| `gateway_public_url` | string | _(empty)_ | Public URL for the "開啟 Gateway 網頁介面" button. Auto-constructed in `lan_https` mode if empty. Example: `https://192.168.1.119:18789`. In newer versions this origin is also merged into `gateway.controlUi.allowedOrigins` to reduce reverse-proxy origin errors. |
 | `enable_openai_api` | bool | `false` | Enable the OpenAI-compatible `/v1/chat/completions` endpoint. Required for [Assist pipeline integration](#6c-assist-pipeline-integration-openai-api) |
 | `gateway_auth_mode` | `token` / `trusted-proxy` | `token` | Gateway auth mode. Use `trusted-proxy` when terminating HTTPS in a reverse proxy and forwarding trusted auth headers. |
 | `gateway_trusted_proxies` | string | _(empty)_ | Comma-separated trusted proxy IP/CIDR list used with `gateway_auth_mode: trusted-proxy`. |
@@ -381,9 +376,9 @@ This is the most common setup — accessing the Gateway Web UI from a browser on
 1. Go to **Settings → Add-ons → OpenClaw Assistant → Configuration**
 2. Set `access_mode`: **lan_https**
 3. Restart the add-on
-4. Click the **Open Gateway Web UI** button — it uses HTTPS automatically
+4. Click the **開啟 Gateway 網頁介面** button — it uses HTTPS automatically
 
-**Phone/tablet (one-time):** Click **Download CA Certificate** on the landing page, then install it on your device for trusted access without browser warnings.
+**Phone/tablet (one-time):** Click **下載 CA 憑證** on the landing page, then install it on your device for trusted access without browser warnings.
 
 #### Option 2 — External reverse proxy
 
@@ -846,14 +841,14 @@ Home Assistant runs on everything from a Raspberry Pi 3 to a large NUC, and Node
 
 | Profile | Selected when (auto) | Node heap limit |
 |---|---|---|
-| `low` | armv6/armv7, or under 2 GB RAM | 35% of RAM, clamped to 256-768 MB |
+| `low` | under 2 GB RAM | 35% of RAM, clamped to 256-768 MB |
 | `balanced` | 2-6 GB RAM | 45% of RAM, clamped to 768-2048 MB |
 | `high` | over 6 GB RAM | none — Node's own default applies |
 
 The resolved profile and heap limit are printed at startup and shown on the add-on landing page:
 
 ```
-INFO: Resource profile: low (auto-detected); host: 1024 MB RAM, 4 CPU, armv7l
+INFO: Resource profile: low (auto-detected); host: 1024 MB RAM, 4 CPU, aarch64
 INFO: Node heap limit for OpenClaw: 358 MB (--max-old-space-size)
 ```
 
@@ -1263,21 +1258,9 @@ ls /config/.openclaw/logs/stability/   # per-failure diagnostic bundles
 
 ### Safe rollback after an OpenClaw database upgrade
 
-Before the add-on starts a new OpenClaw version, it saves one compressed state
-archive under `/config/.openclaw/upgrade-backups/`. This includes `openclaw.json`,
-agent/session databases (including SQLite WAL files), pairing records and channel
-delivery state. It excludes regenerable or bulky content such as built-in skills,
-media, npm projects and logs. The add-on keeps the three newest upgrade archives.
+候選版在 OpenClaw 首次開啟既有資料前，先將設定、SQLite 資料庫與 WAL、Skills、排程、配對狀態封存至 `/config/.openclaw/upgrade-backups/`，並記錄 SHA-256。封存會排除日誌、媒體及 npm 快取等目錄。保留最近三個封存檔。若備份無法建立或驗證，開機會停止在資料遷移之前。
 
-If the archive cannot be created, the new gateway does **not** start. This avoids
-an irreversible schema migration when disk space or permissions are unhealthy.
-
-OpenClaw database schema upgrades are not downgrade-compatible. To roll back to
-an older add-on release, first stop the add-on and move the current
-`/config/.openclaw` directory aside. Create a new `/config/.openclaw` directory,
-extract the desired archive into it, then start the older release. Do not extract
-over the upgraded directory: its newer database files would remain in place.
-Work created after that archive will not be present after the rollback.
+`/config` 用量達 90% 或可用空間低於 1 GiB 時，附加元件會記錄預警。請依[移轉與還原指南](openclaw_assistant/MIGRATION.md#升級失敗時回復)將上一版映像與同一時間點的備份一起還原。
 
 ### `JavaScript heap out of memory` / gateway restart loop on a Raspberry Pi
 
@@ -1323,7 +1306,7 @@ Work created after that archive will not be present after the rollback.
 **Fix (from inside the add-on)**:
 1. Open the terminal and run `oc-cleanup` to clear npm/pnpm caches, pycache, and temp files.
 
-**Fix (from the host)** — you need a **root shell on the HAOS host**, not the `ha` CLI
+**Fix (from the host)** — confirm which images you need for rollback before pruning. You need a **root shell on the HAOS host**, not the `ha` CLI
 (the `ha docker` command does **not** support `prune`):
 
 *Option A — Advanced SSH & Web Terminal add-on (easiest):*
@@ -1353,7 +1336,7 @@ VBoxManage modifymedium disk haos.vdi --resize 64000
 ## 11. FAQ
 
 **Does this work on Raspberry Pi?**
-Yes. The add-on supports aarch64 (Raspberry Pi 4/5) and armv7 (Raspberry Pi 3). Note that Homebrew may not work on all ARM devices, but core functionality is unaffected.
+Yes. The add-on supports aarch64 (Raspberry Pi 4/5) with 64-bit Home Assistant OS. Note that Homebrew may not work on all ARM devices, but core functionality is unaffected.
 
 **Can I run multiple agents?**
 OpenClaw supports multiple agent profiles. Configure them via `openclaw configure` or by editing `/config/.openclaw/openclaw.json`. The gateway serves all configured agents.

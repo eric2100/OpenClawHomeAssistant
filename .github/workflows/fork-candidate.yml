@@ -1,0 +1,58 @@
+name: Fork candidate validation
+
+on:
+  pull_request:
+    branches: [main, wanderhan/core-upgrade]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            platform: linux/amd64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      ARCH: ${{ matrix.arch }}
+      PLATFORM: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Repository tests
+        run: |
+          bash -n openclaw_assistant/run.sh
+          python3 -m py_compile openclaw_assistant/oc_config_helper.py openclaw_assistant/render_nginx.py
+          python3 -B -m unittest discover -s tests
+      - uses: docker/setup-buildx-action@v3
+      - name: Build candidate
+        run: bash scripts/build_candidate.sh "$ARCH" "$PLATFORM"
+      - name: Offline CLI smoke test
+        run: |
+          core="$(python3 scripts/check_openclaw.py --current)"
+          docker run --rm --network none --platform "$PLATFORM" --env EXPECTED_CORE="$core" \
+            --entrypoint bash openclaw-candidate -ec '
+              node --version
+              test "$(openclaw --version | awk "{ print \$2 }")" = "$EXPECTED_CORE"
+              openclaw gateway --help
+              nginx -v
+              python3 --version
+            '
+      - name: Gateway, SQLite, upgrade and scheduler integration
+        run: |
+          baseline=$(mktemp -d)
+          trap 'rm -rf "$baseline"' EXIT
+          git archive 4e34cbf -- openclaw_assistant | tar -x -C "$baseline"
+          bash tests/gateway_integration.sh "$PLATFORM" "$baseline/openclaw_assistant"
