@@ -29,6 +29,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - name: Repository tests
         run: |
@@ -49,3 +50,9 @@ jobs:
               nginx -v
               python3 --version
             '
+      - name: Gateway, SQLite, upgrade and scheduler integration
+        run: |
+          baseline=$(mktemp -d)
+          trap 'rm -rf "$baseline"' EXIT
+          git archive 4e34cbf -- openclaw_assistant | tar -x -C "$baseline"
+          bash tests/gateway_integration.sh "$PLATFORM" "$baseline/openclaw_assistant"
