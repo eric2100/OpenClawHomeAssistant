@@ -28,7 +28,11 @@ gateway_identity() {
 
 gateway_should_recover() {
   local elapsed=$1 failures=$2 seen_healthy=$3
-  (( failures >= 3 )) && { [[ "$seen_healthy" == true ]] || (( elapsed >= 120 )); }
+  if [[ "$seen_healthy" == true ]]; then
+    (( failures >= 6 ))
+  else
+    (( failures >= 3 && elapsed >= 300 ))
+  fi
 }
 
 stop_unresponsive_gateway() {

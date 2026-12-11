@@ -1387,7 +1387,7 @@ while true; do
         { [ -n "$GW_RELAY_PID" ] && kill -0 "$GW_RELAY_PID" 2>/dev/null; }
     }; then
       # Tailnet mode reaches the local Gateway through the existing relay.
-      if curl --noproxy '*' -fsS --max-time 3 "http://127.0.0.1:${GATEWAY_INTERNAL_PORT}/healthz" >/dev/null 2>&1; then
+      if curl --noproxy '*' -fsS --max-time 10 "http://127.0.0.1:${GATEWAY_INTERNAL_PORT}/healthz" >/dev/null 2>&1; then
         GW_SEEN_HEALTHY=true
         GW_FAILURES=0
       else

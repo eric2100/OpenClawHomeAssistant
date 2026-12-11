@@ -23,13 +23,20 @@ class GatewaySupervisionTests(unittest.TestCase):
         """)
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_requires_consecutive_failures_and_respects_startup_grace(self):
+    def test_allows_slow_gateway_startup_before_attempting_recovery(self):
         result = self.bash("""
-          if gateway_should_recover 119 3 false; then exit 1; fi
-          if gateway_should_recover 120 2 false; then exit 1; fi
-          gateway_should_recover 120 3 false
-          gateway_should_recover 25 3 true
-          if gateway_should_recover 1000 0 true; then exit 1; fi
+          if gateway_should_recover 130 3 false; then exit 1; fi
+          if gateway_should_recover 299 3 false; then exit 1; fi
+          if gateway_should_recover 300 2 false; then exit 1; fi
+          gateway_should_recover 300 3 false
+        """)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_tolerates_short_stalls_after_the_gateway_has_responded(self):
+        result = self.bash("""
+          if gateway_should_recover 450 3 true; then exit 1; fi
+          if gateway_should_recover 450 5 true; then exit 1; fi
+          gateway_should_recover 450 6 true
         """)
         self.assertEqual(result.returncode, 0, result.stderr)
 
