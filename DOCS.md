@@ -63,7 +63,7 @@ When you open the add-on page in Home Assistant, nginx serves a landing page wit
 3. Find and install **OpenClaw Assistant**
 4. Click **Start**
 
-**Supported architectures**: amd64, aarch64 (Raspberry Pi 4/5), armv7
+**Supported architectures**: amd64, aarch64 (Raspberry Pi 4/5 with 64-bit HAOS)
 
 ---
 
@@ -846,14 +846,14 @@ Home Assistant runs on everything from a Raspberry Pi 3 to a large NUC, and Node
 
 | Profile | Selected when (auto) | Node heap limit |
 |---|---|---|
-| `low` | armv6/armv7, or under 2 GB RAM | 35% of RAM, clamped to 256-768 MB |
+| `low` | under 2 GB RAM | 35% of RAM, clamped to 256-768 MB |
 | `balanced` | 2-6 GB RAM | 45% of RAM, clamped to 768-2048 MB |
 | `high` | over 6 GB RAM | none — Node's own default applies |
 
 The resolved profile and heap limit are printed at startup and shown on the add-on landing page:
 
 ```
-INFO: Resource profile: low (auto-detected); host: 1024 MB RAM, 4 CPU, armv7l
+INFO: Resource profile: low (auto-detected); host: 1024 MB RAM, 4 CPU, aarch64
 INFO: Node heap limit for OpenClaw: 358 MB (--max-old-space-size)
 ```
 
@@ -1353,7 +1353,7 @@ VBoxManage modifymedium disk haos.vdi --resize 64000
 ## 11. FAQ
 
 **Does this work on Raspberry Pi?**
-Yes. The add-on supports aarch64 (Raspberry Pi 4/5) and armv7 (Raspberry Pi 3). Note that Homebrew may not work on all ARM devices, but core functionality is unaffected.
+Yes. The add-on supports aarch64 (Raspberry Pi 4/5) with 64-bit Home Assistant OS. Note that Homebrew may not work on all ARM devices, but core functionality is unaffected.
 
 **Can I run multiple agents?**
 OpenClaw supports multiple agent profiles. Configure them via `openclaw configure` or by editing `/config/.openclaw/openclaw.json`. The gateway serves all configured agents.

@@ -127,24 +127,16 @@ EFFECTIVE_PROFILE="$RESOURCE_PROFILE"
 
 if [ "$RESOURCE_PROFILE" = "auto" ]; then
   RESOURCE_PROFILE_SOURCE="auto-detected"
-  case "$HOST_ARCH" in
-    armv6*|armv7*)
-      # 32-bit ARM is Pi 3 / Pi Zero class hardware regardless of reported RAM.
-      EFFECTIVE_PROFILE="low"
-      ;;
-    *)
-      if [ "$MEM_TOTAL_MB" -gt 0 ] && [ "$MEM_TOTAL_MB" -lt 2048 ]; then
-        EFFECTIVE_PROFILE="low"
-      elif [ "$MEM_TOTAL_MB" -gt 0 ] && [ "$MEM_TOTAL_MB" -lt 6144 ]; then
-        EFFECTIVE_PROFILE="balanced"
-      elif [ "$MEM_TOTAL_MB" -eq 0 ]; then
-        # Unreadable /proc/meminfo — assume the conservative middle ground.
-        EFFECTIVE_PROFILE="balanced"
-      else
-        EFFECTIVE_PROFILE="high"
-      fi
-      ;;
-  esac
+  if [ "$MEM_TOTAL_MB" -gt 0 ] && [ "$MEM_TOTAL_MB" -lt 2048 ]; then
+    EFFECTIVE_PROFILE="low"
+  elif [ "$MEM_TOTAL_MB" -gt 0 ] && [ "$MEM_TOTAL_MB" -lt 6144 ]; then
+    EFFECTIVE_PROFILE="balanced"
+  elif [ "$MEM_TOTAL_MB" -eq 0 ]; then
+    # Unreadable /proc/meminfo — assume the conservative middle ground.
+    EFFECTIVE_PROFILE="balanced"
+  else
+    EFFECTIVE_PROFILE="high"
+  fi
 fi
 
 # Heap budget as a share of total RAM, clamped to a sane band per profile.

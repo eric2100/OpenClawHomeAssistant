@@ -27,7 +27,6 @@ This repository contains a Home Assistant add-on that runs **OpenClaw** inside *
 |---|---|
 | amd64 | ✅ |
 | aarch64 (RPi 4/5) | ✅ |
-| armv7 (RPi 3) | ✅ |
 
 ## Documentation
 
