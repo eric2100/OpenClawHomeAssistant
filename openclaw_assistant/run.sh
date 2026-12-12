@@ -1224,27 +1224,9 @@ p = os.environ.get('OPENCLAW_CONFIG_PATH', '/config/.openclaw/openclaw.json')
 print(json.load(open(p)).get('gateway',{}).get('auth',{}).get('token',''), end='')
 " 2>/dev/null || true)"
 
-  local disk_total="" disk_used="" disk_avail="" disk_pct=""
-  if df -h /config >/dev/null 2>&1; then
-    disk_total=$(df -h /config | awk 'NR==2{print $2}')
-    disk_used=$(df -h /config  | awk 'NR==2{print $3}')
-    disk_avail=$(df -h /config | awk 'NR==2{print $4}')
-    disk_pct=$(df -h /config   | awk 'NR==2{print $5}')
-    if [ "$label" = "startup" ]; then
-      echo "INFO: Disk usage: ${disk_used}/${disk_total} (${disk_pct} used, ${disk_avail} free)"
-      local pct_num=${disk_pct//%/}
-      if [ "$pct_num" -ge 90 ] 2>/dev/null; then
-        echo "WARNING: Disk is ${disk_pct} full! Add-on updates may fail. Run 'oc-cleanup' in the terminal."
-      elif [ "$pct_num" -ge 75 ] 2>/dev/null; then
-        echo "NOTICE: Disk is ${disk_pct} full. Consider running 'oc-cleanup' in the terminal."
-      fi
-    fi
-  fi
-
   GW_PUBLIC_URL="$GW_PUBLIC_URL" GW_TOKEN="$token" TERMINAL_PORT="$TERMINAL_PORT" \
     ENABLE_HTTPS_PROXY="$ENABLE_HTTPS_PROXY" HTTPS_PROXY_PORT="$GATEWAY_PORT" \
     GATEWAY_INTERNAL_PORT="$GATEWAY_INTERNAL_PORT" ACCESS_MODE="$ACCESS_MODE" \
-    DISK_TOTAL="$disk_total" DISK_USED="$disk_used" DISK_AVAIL="$disk_avail" DISK_PCT="$disk_pct" \
     NGINX_LOG_LEVEL="$NGINX_LOG_LEVEL" \
     RESOURCE_PROFILE="$EFFECTIVE_PROFILE" NODE_HEAP_MB="$NODE_HEAP_MB" \
     python3 /render_nginx.py
@@ -1259,6 +1241,18 @@ print(json.load(open(p)).get('gateway',{}).get('auth',{}).get('token',''), end='
     fi
   fi
 }
+
+# Keep a startup diagnostic in the log. The web page reads the running monitor.
+if disk_usage=$(df -hP /config 2>/dev/null | awk 'NR==2 {print $2, $3, $4, $5}') && [[ -n "$disk_usage" ]]; then
+  read -r disk_total disk_used disk_avail disk_pct <<< "$disk_usage"
+  echo "INFO: Disk usage: ${disk_used}/${disk_total} (${disk_pct} used, ${disk_avail} free)"
+  pct_num=${disk_pct//%/}
+  if [ "$pct_num" -ge 90 ] 2>/dev/null; then
+    echo "WARNING: Disk is ${disk_pct} full! Add-on updates may fail. Run 'oc-cleanup' in the terminal."
+  elif [ "$pct_num" -ge 75 ] 2>/dev/null; then
+    echo "NOTICE: Disk is ${disk_pct} full. Consider running 'oc-cleanup' in the terminal."
+  fi
+fi
 
 # Initial render (token may be absent if openclaw.json does not exist yet)
 render_landing startup
@@ -1328,7 +1322,7 @@ else
   echo "INFO: ha_health_sensors=false; not publishing Home Assistant sensor entities."
 fi
 
-python3 "$DISK_HELPER" /config "$DISK_PRECHECK" &
+python3 "$DISK_HELPER" /config "$DISK_PRECHECK" /dev/shm/openclaw-disk-status.json &
 DISK_PID=$!
 
 # Keep add-on alive even if gateway/node runtime restarts itself (e.g. during onboarding).

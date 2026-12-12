@@ -17,30 +17,71 @@ ADDON = ROOT / "openclaw_assistant"
 PAGE_SCRIPT_PROBE = """
 const fs = require("node:fs");
 const vm = require("node:vm");
-const { code, secure, response } = JSON.parse(fs.readFileSync(0, "utf8"));
+const { code, secure, response, disk, now } = JSON.parse(fs.readFileSync(0, "utf8"));
 const elements = {};
+const diskRequests = [];
+const diskStates = [];
+let refreshDisk;
 const window = { isSecureContext: secure, location: { hostname: "ha.example.test" } };
 const document = {
   getElementById(id) {
     return elements[id] ??= {
-      style: {}, classList: { remove() { elements[id].visible = true; } }
+      style: {}, classList: {
+        remove() { elements[id].visible = true; },
+        toggle(_name, hidden) { elements[id].visible = !hidden; },
+      },
     };
   }
 };
-const fetch = () => {
+const fetch = (url, options) => {
+  if (url === "./disk-status.json") {
+    diskRequests.push({ url, cache: options.cache });
+    const sample = disk[diskRequests.length - 1];
+    if (sample === "offline") return Promise.reject(Error("Offline"));
+    return Promise.resolve({
+      ok: sample !== undefined,
+      headers: { get: () => new Date(now * 1000).toUTCString() },
+      json: async () => sample,
+    });
+  }
   if (response === "throw") throw Error("Probe failed");
   if (response === "reject") return Promise.reject(Error("Offline"));
   return Promise.resolve({ ok: response === "ok", type: response });
 };
-vm.runInNewContext(code, { window, document, fetch, URL });
-setImmediate(() => {
+vm.runInNewContext(code, {
+  window, document, fetch, URL, AbortController, setTimeout, clearTimeout,
+  setInterval(callback) { refreshDisk = callback; },
+});
+function captureDiskState() {
+  diskStates.push({
+    icon: elements.diskIcon?.textContent,
+    summary: elements.diskText?.textContent,
+    warning: elements.diskBanner?.visible ?? false,
+    detail: elements.diskBannerText?.textContent,
+    border: elements.statusDisk?.style.borderColor,
+  });
+}
+setImmediate(async () => {
+  captureDiskState();
+  for (let i = 1; i < disk.length && refreshDisk; i++) {
+    await refreshDisk();
+    captureDiskState();
+  }
   const errors = [
     "control ui requires device identity", "requires secure context",
     "pairing required", "origin not allowed", "1008",
   ].map(window.translateError);
-  console.log(JSON.stringify({ elements, errors }));
+  console.log(JSON.stringify({ elements, errors, diskRequests, diskStates }));
 });
 """
+
+GIB = 1024 ** 3
+NOW = 1_797_000_000
+
+
+def disk_sample(percent, used, available, *, age=0):
+    return {"total_bytes": 114 * GIB, "used_bytes": used * GIB,
+            "available_bytes": available * GIB, "percent": percent, "sampled_at": NOW - age}
 
 
 def render_page(directory, **settings):
@@ -63,11 +104,12 @@ class TerminalLocalizationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             return render_page(Path(directory), **settings)
 
-    def probe(self, markup, *, secure=True, response="ok"):
+    def probe(self, markup, *, secure=True, response="ok", disk=()):
         code = re.search(r"<script>(.*?)</script>", markup, re.S)[1]
         result = subprocess.run(
             ["node", "-e", PAGE_SCRIPT_PROBE],
-            input=json.dumps({"code": code, "secure": secure, "response": response}),
+            input=json.dumps({"code": code, "secure": secure, "response": response,
+                              "disk": disk, "now": NOW}),
             capture_output=True, text=True, check=True,
         )
         return json.loads(result.stdout)
@@ -125,25 +167,43 @@ class TerminalLocalizationTests(unittest.TestCase):
                     self.assertRegex(error["fix"], r"[\u4e00-\u9fff]")
                 self.assertIn("openclaw devices approve", output["errors"][2]["fix"])
 
-    def test_disk_and_heap_values_and_unavailable_data(self):
+    def test_open_page_clears_the_disk_warning_after_space_is_reclaimed(self):
+        page = self.render(DISK_TOTAL="114G", DISK_USED="90G", DISK_AVAIL="20G", DISK_PCT="83%")
+        result = self.probe(page, disk=[disk_sample(83, 90, 20), disk_sample(59, 64, 46)])
+        states = result["diskStates"]
+        self.assertTrue(states[0]["warning"])
+        self.assertIn("83%", states[0]["detail"])
+        self.assertFalse(states[-1]["warning"])
+        self.assertRegex(states[-1]["summary"], r"64 GiB.*59%.*46 GiB")
+        self.assertEqual(states[-1]["border"], "")
+        self.assertEqual(result["diskRequests"], [{"url": "./disk-status.json", "cache": "no-store"}] * 2)
+
+    def test_failed_or_stale_samples_clear_the_warning(self):
+        for sample in ("offline", None, disk_sample(83, 90, 20, age=90)):
+            with self.subTest(sample=sample):
+                states = self.probe(self.render(), disk=[disk_sample(83, 90, 20), sample])["diskStates"]
+                self.assertTrue(states[0]["warning"])
+                self.assertFalse(states[-1]["warning"])
+                self.assertEqual(states[-1]["summary"], "暫時無法取得磁碟用量")
+                self.assertEqual(states[-1]["icon"], "💾")
+
+    def test_disk_thresholds_and_heap_values(self):
         for pct, label, icon in (
-                ("74%", "", "🟢"), ("75%", "磁碟用量偏高", "🟡"),
-                ("90%", "磁碟空間不足", "🔴")):
+                (74, "", "🟢"), (75, "磁碟用量偏高", "🟡"),
+                (90, "磁碟空間不足", "🔴")):
             with self.subTest(pct=pct):
-                page = self.render(DISK_TOTAL="114G", DISK_USED="102G", DISK_AVAIL="8.1G",
-                                   DISK_PCT=pct, RESOURCE_PROFILE="low", NODE_HEAP_MB="512")
-                self.assertIn(f"磁碟已用 102G／114G（{pct}），剩餘 8.1G", page)
+                page = self.render(RESOURCE_PROFILE="low", NODE_HEAP_MB="512")
                 self.assertIn("低用量", page)
                 self.assertIn("512 MB", page)
-                elements = self.probe(page)["elements"]
+                elements = self.probe(page, disk=[disk_sample(pct, 102, 8)])["elements"]
                 self.assertEqual(elements["diskIcon"]["textContent"], icon)
                 if label:
-                    self.assertIn(pct, elements["diskBannerText"]["textContent"])
+                    self.assertIn(f"{pct}%", elements["diskBannerText"]["textContent"])
                     self.assertEqual(elements["diskBannerTitle"]["textContent"], label)
                 else:
-                    self.assertNotIn("diskBannerText", elements)
+                    self.assertFalse(elements["diskBanner"]["visible"])
         page = self.render(RESOURCE_PROFILE="high")
-        for label in ("暫時無法取得磁碟用量", "高效能", "堆積記憶體不設上限"):
+        for label in ("正在取得磁碟用量", "高效能", "堆積記憶體不設上限"):
             self.assertIn(label, page)
 
     def test_full_page_terminal_has_a_localized_title(self):

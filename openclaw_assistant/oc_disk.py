@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
-"""Report low disk space on the persistent state mount, without a Home Assistant token."""
+"""Monitor disk space on the persistent state mount without a Home Assistant token."""
 
+import json
 import os
 import sys
 import time
+from contextlib import suppress
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 
 GIB = 1024 ** 3
@@ -20,11 +24,56 @@ def warning(path, filesystem):
     return None
 
 
-def check(path):
+def disk_status(filesystem):
+    total = filesystem.f_blocks
+    used = total - filesystem.f_bfree
+    available = filesystem.f_bavail
+    capacity = used + available
+    block_size = filesystem.f_frsize
+    if block_size <= 0 or used < 0 or available < 0 or not 0 < capacity <= total:
+        return None
+
+    # Match df: exclude reserved blocks from the percentage and round up.
+    return {
+        "total_bytes": total * block_size,
+        "used_bytes": used * block_size,
+        "available_bytes": available * block_size,
+        "percent": (used * 100 + capacity - 1) // capacity,
+        "sampled_at": int(time.time()),
+    }
+
+
+def publish_status(path, status):
+    path = Path(path)
+    temporary = None
     try:
-        return warning(path, os.statvfs(path))
+        with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
+                                prefix=f".{path.name}.", delete=False) as stream:
+            temporary = Path(stream.name)
+            json.dump(status, stream)
+        temporary.chmod(0o644)
+        temporary.replace(path)
+        temporary = None
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
+def check(path, status_file=None):
+    try:
+        filesystem = os.statvfs(path)
     except OSError:
+        filesystem = None
+
+    if status_file:
+        status = disk_status(filesystem) if filesystem is not None else None
+        # A failed status write must not prevent the console warning.
+        with suppress(OSError):
+            publish_status(status_file, status)
+
+    if filesystem is None:
         return f"WARN: 無法讀取 {path} 的磁碟空間。"
+    return warning(path, filesystem)
 
 
 def report_line(message):
@@ -43,9 +92,16 @@ def monitor(read, previous=None, cycles=None, pause=lambda: time.sleep(60), repo
             pause()
 
 
-if __name__ == "__main__":
-    mount = sys.argv[1]
-    if len(sys.argv) > 2:
-        monitor(lambda: check(mount), previous=sys.argv[2] or None)
+def main(args):
+    mount = args[0]
+    if len(args) > 1:
+        status_file = args[2] if len(args) > 2 else None
+        interval = 15 if status_file else 60
+        monitor(lambda: check(mount, status_file), previous=args[1] or None,
+                pause=lambda: time.sleep(interval))
     else:
         print(check(mount) or "")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
