@@ -1301,6 +1301,8 @@ ls /config/.openclaw/logs/stability/   # per-failure diagnostic bundles
 
 **Symptom**: Build or startup fails, or the landing page shows a red disk-usage indicator.
 
+The landing page refreshes disk usage while it is open. Once usage drops below 75%, the warning clears automatically.
+
 **Cause**: Old Docker images and container layers accumulate on the host. Each add-on rebuild (~1–2 GB) keeps the previous image until pruned.
 
 **Fix (from inside the add-on)**:

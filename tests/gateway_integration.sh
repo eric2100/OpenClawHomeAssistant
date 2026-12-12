@@ -48,6 +48,14 @@ healthy() {
   docker exec "$container" curl --fail --silent --max-time 3 http://127.0.0.1:18789/healthz
 }
 
+disk_status() {
+  local url=http://127.0.0.1:48099/disk-status.json
+  docker exec "$container" curl --fail --silent --max-time 3 "$url" |
+    jq -e '.total_bytes > 0 and .available_bytes >= 0 and .percent >= 0 and .sampled_at > 0' &&
+    docker exec "$container" curl --fail --silent --max-time 3 --head "$url" |
+    grep -qi '^Cache-Control: no-store'
+}
+
 cli() {
   docker exec -e HOME=/config -e XDG_CONFIG_HOME=/config "$container" openclaw "$@"
 }
@@ -103,6 +111,7 @@ done
 echo '::group::Fresh candidate install'
 start openclaw-candidate fresh
 wait_for healthy
+wait_for disk_status
 docker exec "$container" jq -e '.gateway.auth.mode == "token" and (.gateway.auth.token | length > 20)' \
   /config/.openclaw/openclaw.json >/dev/null
 stop

@@ -65,7 +65,7 @@
       </div>
       <div class="status-item" id="statusDisk">
         <span class="icon" id="diskIcon">💾</span>
-        <span id="diskText">__DISK_SUMMARY__</span>
+        <span id="diskText">正在取得磁碟用量⋯⋯</span>
       </div>
       <div class="status-item" id="statusResources">
         <span class="icon">⚙️</span>
@@ -186,9 +186,6 @@ SSL 分頁　申請 Let's Encrypt 憑證，或選擇自己的憑證</pre>
     const ACCESS_MODE = '__ACCESS_MODE__';
     const HTTPS_PORT = '__HTTPS_PORT__';
     const GW_PUBLIC_URL = '__GATEWAY_PUBLIC_URL__';
-    const DISK_PCT = '__DISK_PCT__';
-    const DISK_AVAIL = '__DISK_AVAIL__';
-    const DISK_TOTAL = '__DISK_TOTAL__';
 
     const $ = id => document.getElementById(id);
 
@@ -269,22 +266,63 @@ SSL 分頁　申請 Let's Encrypt 憑證，或選擇自己的憑證</pre>
     }
 
     // ---------- Disk space monitoring ----------
-    if (/^[0-9]+%$/.test(DISK_PCT) && DISK_AVAIL && DISK_TOTAL) {
-      const pctNum = parseInt(DISK_PCT, 10);
-      const diskIcon = $('diskIcon');
-      const statusDisk = $('statusDisk');
-      if (pctNum >= 75) {
-        const critical = pctNum >= 90;
-        diskIcon.textContent = critical ? '🔴' : '🟡';
-        statusDisk.style.borderColor = critical ? '#dc2626' : '#d97706';
-        $('diskBanner').classList.remove('hidden');
+    function formatDiskSize(bytes) {
+      const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'];
+      let unit = 0;
+      while (bytes >= 1024 && unit < units.length - 1) {
+        bytes /= 1024;
+        unit++;
+      }
+      return `${Number(bytes.toFixed(1))} ${units[unit]}`;
+    }
+
+    async function refreshDisk() {
+      let disk;
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 5000);
+      try {
+        const response = await fetch('./disk-status.json', {
+          cache: 'no-store', signal: controller.signal,
+        });
+        const sample = response.ok ? await response.json() : null;
+        const serverTime = Date.parse(response.headers.get('Date'));
+        const now = (Number.isFinite(serverTime) ? serverTime : Date.now()) / 1000;
+        if (sample && Number.isInteger(sample.percent) && sample.percent >= 0 && sample.percent <= 100 &&
+            Number.isFinite(sample.sampled_at) && Math.abs(now - sample.sampled_at) <= 60 &&
+            sample.total_bytes > 0 &&
+            [sample.total_bytes, sample.used_bytes, sample.available_bytes].every(
+              size => Number.isFinite(size) && size >= 0)) {
+          disk = sample;
+        }
+      } catch {
+        // A failed refresh leaves no current reading to show.
+      } finally {
+        clearTimeout(timeout);
+      }
+
+      const warning = disk?.percent >= 75;
+      const critical = disk?.percent >= 90;
+      $('diskBanner').classList.toggle('hidden', !warning);
+      $('statusDisk').style.borderColor = critical ? '#dc2626' : warning ? '#d97706' : '';
+      if (!disk) {
+        $('diskIcon').textContent = '💾';
+        $('diskText').textContent = '暫時無法取得磁碟用量';
+        return;
+      }
+
+      const total = formatDiskSize(disk.total_bytes);
+      const used = formatDiskSize(disk.used_bytes);
+      const available = formatDiskSize(disk.available_bytes);
+      $('diskIcon').textContent = critical ? '🔴' : warning ? '🟡' : '🟢';
+      $('diskText').textContent = `磁碟已用 ${used}／${total}（${disk.percent}%），剩餘 ${available}`;
+      if (warning) {
         $('diskBannerTitle').textContent = critical ? '磁碟空間不足' : '磁碟用量偏高';
         $('diskBannerText').textContent =
-          `磁碟已用 ${DISK_PCT}。總容量 ${DISK_TOTAL}，剩餘 ${DISK_AVAIL}。`;
-      } else {
-        diskIcon.textContent = '🟢';
+          `磁碟已用 ${disk.percent}%。總容量 ${total}，剩餘 ${available}。`;
       }
     }
+    refreshDisk();
+    setInterval(refreshDisk, 15000);
 
     // ---------- CA certificate download ----------
     if (ACCESS_MODE === 'lan_https' && HTTPS_PORT) {

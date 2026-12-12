@@ -74,6 +74,13 @@ http {
       try_files /index.html =404;
     }
 
+    location = /disk-status.json {
+      alias /dev/shm/openclaw-disk-status.json;
+      default_type application/json;
+      add_header Cache-Control "no-store" always;
+      access_log off;
+    }
+
     # (Optional) Gateway UI via ingress has been intentionally removed.
     # See landing page link that opens the gateway in a separate tab.
 
