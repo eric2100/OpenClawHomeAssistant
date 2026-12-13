@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>健康與診斷 — OpenClaw Assistant</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: system-ui, "Microsoft JhengHei", sans-serif;
+      background: #0c1320;
+      color: #f0f5fc;
+      --muted: #a9b9ce;
+      --border: #304259;
+      --surface: #141f30;
+      --accent: #8ddfe4;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { width: min(100% - 48px, 1160px); margin: 0 auto; padding: 32px 0 56px; }
+    a { color: var(--accent); text-underline-offset: .25em; }
+    a:focus-visible { outline: 2px solid var(--accent); outline-offset: 5px; }
+    h1 { margin: 24px 0 8px; font-size: clamp(1.85rem, 4vw, 2.6rem); line-height: 1.2; }
+    .updated { margin: 0 0 24px; color: var(--muted); min-height: 1.5em; }
+    .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+    article { min-width: 0; padding: 21px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
+    h2 { margin: 0 0 6px; font-size: 1.2rem; }
+    .source { margin: 0; color: var(--muted); font-size: .875rem; line-height: 1.55; }
+    dl { margin: 20px 0 0; }
+    dt { color: var(--muted); font-size: .85rem; }
+    dd { margin: 4px 0 0; min-height: 1.6em; line-height: 1.55; overflow-wrap: anywhere; }
+    dl > div + div { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+    .indicator { display: inline-flex; gap: .5em; align-items: center; font-weight: 650; }
+    .indicator::before { content: ""; background: currentColor; width: .5em; height: .5em; border-radius: 50%; }
+    [data-state="ok"] .indicator { color: #92e5be; }
+    [data-state="warning"] .indicator, [data-state="starting"] .indicator { color: #ffd58e; }
+    [data-state="error"] .indicator { color: #ffadaf; }
+    [data-state="unknown"] .indicator, [data-state="disabled"] .indicator { color: var(--muted); }
+    @media (max-width: 790px) { .cards { grid-template-columns: 1fr; } }
+    @media (max-width: 450px) {
+      main { width: calc(100% - 32px); padding-top: 24px; }
+      article { padding: 17px; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <a href="./">返回 OpenClaw Assistant</a>
+    <h1>健康與診斷</h1>
+    <p class="updated" id="updated">正在讀取診斷資料⋯⋯</p>
+    <div class="cards">
+      <article id="gateway" data-state="unknown">
+        <h2>Gateway</h2>
+        <p class="source">本機 Gateway 就緒探測</p>
+        <dl>
+          <div><dt>目前狀態</dt><dd><span class="indicator" data-field="state">讀取中</span></dd></div>
+          <div><dt>上次就緒時間</dt><dd data-field="success">—</dd></div>
+          <div><dt>失敗原因</dt><dd data-field="reason">—</dd></div>
+        </dl>
+      </article>
+      <article id="cron" data-state="unknown">
+        <h2>排程</h2>
+        <p class="source">已啟用的工作與執行紀錄</p>
+        <dl>
+          <div><dt>目前狀態</dt><dd><span class="indicator" data-field="state">讀取中</span></dd></div>
+          <div><dt>上次執行成功</dt><dd data-field="success">—</dd></div>
+          <div><dt>失敗原因</dt><dd data-field="reason">—</dd></div>
+        </dl>
+      </article>
+      <article id="telegram" data-state="unknown">
+        <h2>Telegram</h2>
+        <p class="source">Bot 權杖與 API 連線驗證</p>
+        <dl>
+          <div><dt>目前狀態</dt><dd><span class="indicator" data-field="state">讀取中</span></dd></div>
+          <div><dt>上次 API 驗證成功</dt><dd data-field="success">—</dd></div>
+          <div><dt>失敗原因</dt><dd data-field="reason">—</dd></div>
+        </dl>
+      </article>
+    </div>
+    <noscript>請啟用 JavaScript 以讀取診斷資料。</noscript>
+  </main>
+  <script>
+    const cards = {
+      gateway: { ok: "已就緒", error: "尚未就緒", waiting: "等待就緒" },
+      cron: { ok: "排程已啟用", warning: "部分排程失敗", waiting: "等待執行" },
+      telegram: { ok: "API 可用", warning: "部分帳號檢查失敗", error: "API 檢查失敗", waiting: "等待設定或檢查" },
+    };
+    const labels = { starting: "啟動中", disabled: "已停用", unknown: "狀態不明" };
+    const format = new Intl.DateTimeFormat("zh-TW", {
+      dateStyle: "short", timeStyle: "medium", hourCycle: "h23",
+    });
+    const updated = document.getElementById("updated");
+
+    function showCard(key, sample) {
+      const card = document.getElementById(key);
+      const state = sample?.state;
+      const label = Object.hasOwn(cards[key], state) ? cards[key][state]
+        : Object.hasOwn(labels, state) ? labels[state] : null;
+      card.dataset.state = label ? state : "unknown";
+      card.querySelector('[data-field="state"]').textContent = label ?? labels.unknown;
+      card.querySelector('[data-field="success"]').textContent =
+        Number.isSafeInteger(sample?.last_success_at) && sample.last_success_at > 0
+          && sample.last_success_at <= Date.now() + 60_000
+          ? format.format(sample.last_success_at) : "尚無紀錄";
+      card.querySelector('[data-field="reason"]').textContent =
+        typeof sample?.reason === "string" && sample.reason ? sample.reason : "—";
+    }
+
+    async function refresh() {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 5000);
+      try {
+        const response = await fetch("./diagnostics-status.json", {
+          cache: "no-store", signal: controller.signal,
+        });
+        if (!response.ok) throw new Error();
+        const snapshot = await response.json();
+        const age = Date.now() - snapshot.sampled_at;
+        if (!Number.isSafeInteger(snapshot.sampled_at) || age < -5000 || age > 60_000) {
+          throw new Error();
+        }
+        for (const key of Object.keys(cards)) showCard(key, snapshot[key]);
+        updated.textContent = "資料更新時間 " + format.format(snapshot.sampled_at);
+      } catch {
+        updated.textContent = "暫時讀不到最新的診斷資料。";
+        for (const key of Object.keys(cards)) showCard(key, { state: "unknown" });
+      } finally {
+        clearTimeout(timeout);
+        setTimeout(refresh, 15000);
+      }
+    }
+
+    refresh();
+  </script>
+</body>
+</html>

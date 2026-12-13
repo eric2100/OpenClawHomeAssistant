@@ -645,11 +645,17 @@ NGINX_PID=""
 TTYD_PID=""
 HEALTH_PID=""
 DISK_PID=""
+DIAGNOSTICS_PID=""
 SHUTTING_DOWN="false"
 
 shutdown() {
   SHUTTING_DOWN="true"
   echo "Shutdown requested; stopping services..."
+
+  if [ -n "$DIAGNOSTICS_PID" ]; then
+    kill -TERM "$DIAGNOSTICS_PID" 2>/dev/null || true
+    wait "$DIAGNOSTICS_PID" 2>/dev/null || true
+  fi
 
   if [ -n "$DISK_PID" ]; then
     kill -TERM "$DISK_PID" 2>/dev/null || true
@@ -1324,6 +1330,9 @@ fi
 
 python3 "$DISK_HELPER" /config "$DISK_PRECHECK" /dev/shm/openclaw-disk-status.json &
 DISK_PID=$!
+
+python3 /oc_diagnostics.py "$GATEWAY_MODE" "$GATEWAY_INTERNAL_PORT" /dev/shm/openclaw-diagnostics-status.json &
+DIAGNOSTICS_PID=$!
 
 # Keep add-on alive even if gateway/node runtime restarts itself (e.g. during onboarding).
 # If runtime exits unexpectedly, restart it while nginx/ttyd stay up.

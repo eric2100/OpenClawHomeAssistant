@@ -56,6 +56,21 @@ disk_status() {
     grep -qi '^Cache-Control: no-store'
 }
 
+diagnostics() {
+  docker exec "$container" curl --fail --silent --max-time 3 \
+    http://127.0.0.1:48099/diagnostics-status.json
+}
+
+diagnostics_ready() {
+  diagnostics | jq -e '
+    .gateway.state == "ok" and .gateway.last_success_at > 0
+    and .telegram.state == "waiting" and .telegram.last_success_at == null'
+}
+
+diagnostics_cron_success() {
+  diagnostics | jq -e '.cron.last_success_at > 0'
+}
+
 cli() {
   docker exec -e HOME=/config -e XDG_CONFIG_HOME=/config "$container" openclaw "$@"
 }
@@ -112,6 +127,11 @@ echo '::group::Fresh candidate install'
 start openclaw-candidate fresh
 wait_for healthy
 wait_for disk_status
+wait_for diagnostics_ready
+docker exec "$container" curl --fail --silent --max-time 3 \
+  http://127.0.0.1:48099/diagnostics.html | grep -q '健康與診斷'
+docker exec "$container" curl --fail --silent --max-time 3 --head \
+  http://127.0.0.1:48099/diagnostics-status.json | grep -qi '^Cache-Control: no-store'
 docker exec "$container" jq -e '.gateway.auth.mode == "token" and (.gateway.auth.token | length > 20)' \
   /config/.openclaw/openclaw.json >/dev/null
 stop
@@ -144,6 +164,7 @@ docker exec "$container" grep -qxF 'name: ci-fixture' /config/.openclaw/skills/c
 cli cron add --name ci-run-after-upgrade --at 10s --keep-after-run --no-deliver \
   --command "printf 'scheduler-ok\\n' >> /config/clawd/ci-schedule-marker" >/dev/null
 wait_for scheduled_command_ran
+wait_for diagnostics_cron_success
 check_sqlite
 
 docker restart --time 30 "$container" >/dev/null
