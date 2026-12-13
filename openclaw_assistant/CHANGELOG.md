@@ -1,3 +1,7 @@
+## 2026.12.10-2
+
+- 修正升級封存期間 Supervisor watchdog 誤重啟附加元件的問題。封存時可保持 watchdog 開啟，nginx 或 Gateway 故障時仍會觸發各自的復原機制。
+
 ## 2026.12.10-1
 
 - 更新 OpenClaw 核心至 2026.12.10。

@@ -19,10 +19,11 @@ trap cleanup EXIT
 
 start() {
   local image=$1 scenario=$2
+  shift 2
   container=$(docker run --detach --network none --platform "$platform" \
     --mount "type=bind,source=$scratch/$scenario/config,target=/config" \
     --mount "type=bind,source=$scratch/$scenario/data,target=/data" \
-    "$image")
+    "$@" "$image")
 }
 
 stop() {
@@ -46,6 +47,19 @@ wait_for() {
 
 healthy() {
   docker exec "$container" curl --fail --silent --max-time 3 http://127.0.0.1:18789/healthz
+}
+
+ingress_status() {
+  docker exec "$container" curl --silent --show-error --max-time 3 \
+    --output /dev/null --write-out '%{http_code}' http://127.0.0.1:48099/
+}
+
+ingress_pending() {
+  [[ "$(ingress_status)" == 503 ]]
+}
+
+ingress_pid() {
+  docker exec "$container" cat /var/run/openclaw-nginx.pid
 }
 
 disk_status() {
@@ -156,8 +170,17 @@ stop
 echo '::endgroup::'
 
 echo '::group::Upgrade, run an offline scheduled command, and restart'
-start openclaw-candidate upgrade
+# Pause inside the real upgrade guard, immediately before it writes the archive.
+start openclaw-candidate upgrade \
+  --mount "type=bind,source=$PWD/tests/pause_upgrade_archive.py,target=/oc_upgrade.py,readonly" \
+  --mount "type=bind,source=$PWD/openclaw_assistant/oc_upgrade.py,target=/ci_oc_upgrade.py,readonly"
+wait_for docker exec "$container" test -f /data/upgrade-archive-pending
+wait_for ingress_pending
+startup_ingress_pid=$(ingress_pid)
+docker exec "$container" touch /data/continue-upgrade-archive
 wait_for healthy
+wait_for disk_status
+[[ "$(ingress_pid)" == "$startup_ingress_pid" ]]
 wait_for job_exists ci-legacy-job
 docker exec "$container" grep -qxF '用於相容性測試的假資料' /config/clawd/MEMORY.md
 docker exec "$container" grep -qxF 'name: ci-fixture' /config/.openclaw/skills/ci-fixture/SKILL.md
@@ -193,6 +216,9 @@ docker exec "$container" kill -KILL "$old_pid"
 wait_for recovered_gateway
 wait_for job_exists ci-legacy-job
 check_sqlite
+# Real nginx loss must leave the Supervisor watchdog's TCP port closed.
+docker exec "$container" kill -TERM "$(ingress_pid)"
+wait_for docker exec "$container" bash -c '! timeout 2 bash -c ">/dev/tcp/127.0.0.1/48099"'
 stop
 echo '::endgroup::'
 
