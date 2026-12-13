@@ -151,6 +151,7 @@ COPY run.sh /run.sh
 COPY oc_config_helper.py /oc_config_helper.py
 COPY oc_upgrade.py /oc_upgrade.py
 COPY oc_disk.py /oc_disk.py
+COPY oc_diagnostics.py /oc_diagnostics.py
 COPY oc_gateway_watch.sh /oc_gateway_watch.sh
 COPY render_nginx.py /render_nginx.py
 COPY oc-cleanup.sh /usr/local/bin/oc-cleanup
@@ -160,6 +161,7 @@ COPY oc-config.sh /usr/local/bin/oc-config
 COPY openclaw-proxy-shim.cjs /usr/local/lib/openclaw-proxy-shim.cjs
 COPY nginx.conf.tpl /etc/nginx/nginx.conf.tpl
 COPY landing.html.tpl /etc/nginx/landing.html.tpl
+COPY diagnostics.html /etc/nginx/html/diagnostics.html
 RUN chmod +x /run.sh /oc_config_helper.py /render_nginx.py /usr/local/bin/oc-cleanup /usr/local/bin/oc-gateway \
     /usr/local/bin/oc-health /usr/local/bin/oc-config \
     && mkdir -p /run/nginx
