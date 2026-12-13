@@ -74,6 +74,18 @@ http {
       try_files /index.html =404;
     }
 
+    location = /diagnostics.html {
+      root /etc/nginx/html;
+      try_files /diagnostics.html =404;
+    }
+
+    location = /diagnostics-status.json {
+      alias /dev/shm/openclaw-diagnostics-status.json;
+      default_type application/json;
+      add_header Cache-Control "no-store" always;
+      access_log off;
+    }
+
     location = /disk-status.json {
       alias /dev/shm/openclaw-disk-status.json;
       default_type application/json;

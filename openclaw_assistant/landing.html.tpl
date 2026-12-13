@@ -77,6 +77,7 @@
     <div class="row" style="margin-bottom:6px">
       <a class="btn" id="gwbtn" href="__GATEWAY_PUBLIC_URL____GW_PUBLIC_URL_PATH__?token=__GATEWAY_TOKEN__" target="_blank" rel="noopener noreferrer">開啟 Gateway 網頁介面</a>
       <a class="btn secondary" href="./terminal/" target="_self">開啟全頁終端機</a>
+      <a class="btn secondary" href="./diagnostics.html">健康與診斷</a>
       <a class="btn green hidden" id="certBtn" href="" target="_blank" rel="noopener noreferrer">下載 CA 憑證</a>
     </div>
 
