@@ -160,6 +160,7 @@ COPY oc-health.sh /usr/local/bin/oc-health
 COPY oc-config.sh /usr/local/bin/oc-config
 COPY openclaw-proxy-shim.cjs /usr/local/lib/openclaw-proxy-shim.cjs
 COPY nginx.conf.tpl /etc/nginx/nginx.conf.tpl
+COPY nginx-startup.conf openclaw-ingress.conf /etc/nginx/
 COPY landing.html.tpl /etc/nginx/landing.html.tpl
 COPY diagnostics.html /etc/nginx/html/diagnostics.html
 RUN chmod +x /run.sh /oc_config_helper.py /render_nginx.py /usr/local/bin/oc-cleanup /usr/local/bin/oc-gateway \

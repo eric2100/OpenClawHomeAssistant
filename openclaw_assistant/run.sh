@@ -285,6 +285,36 @@ if ! flock -n 9; then
   exit 1
 fi
 
+# Supervisor probes the real Ingress listener over TCP. Open it before the
+# upgrade guard can spend minutes archiving state, then reload it in place.
+NGINX_PID_FILE="/var/run/openclaw-nginx.pid"
+
+wait_for_ingress_status() {
+  local expected="$1" attempt status
+  for ((attempt = 0; attempt < 60; attempt++)); do
+    kill -0 "$NGINX_PID" 2>/dev/null || return 1
+    if status=$(curl --silent --noproxy '*' --max-time 1 --output /dev/null \
+        --write-out '%{http_code}' http://127.0.0.1:48099/) && [ "$status" = "$expected" ]; then
+      return 0
+    fi
+    sleep 0.25
+  done
+  return 1
+}
+
+cp /etc/nginx/nginx-startup.conf /etc/nginx/nginx.conf
+rm -f "$NGINX_PID_FILE"
+echo "Starting ingress proxy on :48099 while OpenClaw prepares its state..."
+nginx -g 'daemon off;' 9>&- &
+NGINX_PID=$!
+trap 'kill -TERM "$NGINX_PID" 2>/dev/null || true' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+if ! wait_for_ingress_status 503 || [ "$(cat "$NGINX_PID_FILE" 2>/dev/null)" != "$NGINX_PID" ]; then
+  echo "ERROR: nginx could not start the temporary Ingress page."
+  exit 1
+fi
+
 BUNDLED_CORE=$(openclaw --version | sed -n '1s/^OpenClaw \([0-9.]*\).*/\1/p')
 UPGRADE_HELPER="/oc_upgrade.py"
 if [ ! -f "$UPGRADE_HELPER" ]; then
@@ -641,7 +671,6 @@ EOF
 # ------------------------------------------------------------------------------
 GW_PID=""
 GW_RELAY_PID=""
-NGINX_PID=""
 TTYD_PID=""
 HEALTH_PID=""
 DISK_PID=""
@@ -1187,35 +1216,10 @@ else
   echo "Terminal disabled (enable_terminal=$ENABLE_TERMINAL)"
 fi
 
-# Start ingress reverse proxy (nginx). This provides the add-on UI inside HA.
-# Token is injected server-side; never put it in the browser URL.
-NGINX_PID_FILE="/var/run/openclaw-nginx.pid"
-
-# Clean up stale nginx process from previous run (e.g., after crash/unclean restart)
-if [ -f "$NGINX_PID_FILE" ]; then
-  OLD_NGINX_PID=$(cat "$NGINX_PID_FILE" 2>/dev/null || echo "")
-  if [ -n "$OLD_NGINX_PID" ] && kill -0 "$OLD_NGINX_PID" 2>/dev/null; then
-    echo "Stopping previous nginx process (PID $OLD_NGINX_PID)..."
-    kill "$OLD_NGINX_PID" 2>/dev/null || true
-    sleep 1
-    kill -9 "$OLD_NGINX_PID" 2>/dev/null || true
-  fi
-  rm -f "$NGINX_PID_FILE"
-fi
-# Also kill any orphaned nginx workers that might hold port 48099
-if command -v pkill >/dev/null 2>&1; then
-  pkill -f "nginx.*-c /etc/nginx/nginx.conf" 2>/dev/null || true
-  sleep 1
-fi
-# Verify port 48099 is actually free before proceeding
-if command -v ss >/dev/null 2>&1 && ss -tlnp 2>/dev/null | grep -q ':48099 '; then
-  echo "WARN: Port 48099 still in use after cleanup; nginx may fail to start"
-fi
-
 # ------------------------------------------------------------------------------
 # render_landing: (re-)render the nginx config + landing page HTML.
 #
-# Called once before nginx starts (token may be empty on first boot/pre-onboard)
+# Called before switching Ingress to the full configuration (token may be empty)
 # and again in the background after the gateway comes up so a freshly-generated
 # token is immediately reflected in the "Open Gateway Web UI" button.
 # nginx is sent SIGHUP to reload the updated config without restarting.
@@ -1262,17 +1266,12 @@ fi
 
 # Initial render (token may be absent if openclaw.json does not exist yet)
 render_landing startup
-
-echo "Starting ingress proxy (nginx) on :48099 ..."
-nginx -g 'daemon off;' &
-NGINX_PID=$!
-sleep 1
-if kill -0 "$NGINX_PID" 2>/dev/null; then
-  echo "$NGINX_PID" > "$NGINX_PID_FILE"
-  echo "nginx started with PID $NGINX_PID"
-else
-  echo "WARN: nginx failed to start (PID $NGINX_PID exited); ingress UI may be unavailable"
+if ! nginx -t || ! kill -HUP "$NGINX_PID" || ! wait_for_ingress_status 200; then
+  echo "ERROR: nginx could not switch Ingress to the full configuration."
+  exit 1
 fi
+trap - EXIT
+echo "Ingress proxy is serving the OpenClaw interface."
 
 # If the token was not available at startup (first boot / pre-onboard), schedule
 # a background re-render so the "Open Gateway Web UI" button gets the real token

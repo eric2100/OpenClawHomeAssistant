@@ -1,4 +1,5 @@
 worker_processes  1;
+pid /var/run/openclaw-nginx.pid;
 
 # Log to stderr/stdout (container-friendly)
 error_log /dev/stderr notice;
@@ -34,15 +35,7 @@ http {
   # Ingress note: keep redirects relative so we stay under HA Ingress.
 
   server {
-    listen 48099;
-
-    # Port 48099 is the Home Assistant Ingress backend, not a public add-on
-    # endpoint. With host networking, leaving it unrestricted exposes the
-    # landing page and writable ttyd shell directly to the LAN.
-    allow 127.0.0.1;
-    allow ::1;
-    allow 172.30.32.2;
-    deny all;
+    include /etc/nginx/openclaw-ingress.conf;
 
     # Web terminal (ttyd)
     # ttyd base-path is configured as /terminal (no trailing slash).
