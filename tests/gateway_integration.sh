@@ -67,7 +67,7 @@ disk_status() {
   docker exec "$container" curl --fail --silent --max-time 3 "$url" |
     jq -e '.total_bytes > 0 and .available_bytes >= 0 and .percent >= 0 and .sampled_at > 0' &&
     docker exec "$container" curl --fail --silent --max-time 3 --head "$url" |
-    grep -qi '^Cache-Control: no-store'
+    grep -i '^Cache-Control: no-store' >/dev/null
 }
 
 diagnostics() {
@@ -142,10 +142,11 @@ start openclaw-candidate fresh
 wait_for healthy
 wait_for disk_status
 wait_for diagnostics_ready
+# Drain the whole docker exec stream so a match cannot trigger SIGPIPE.
 docker exec "$container" curl --fail --silent --max-time 3 \
-  http://127.0.0.1:48099/diagnostics.html | grep -q '健康與診斷'
+  http://127.0.0.1:48099/diagnostics.html | grep -F '健康與診斷' >/dev/null
 docker exec "$container" curl --fail --silent --max-time 3 --head \
-  http://127.0.0.1:48099/diagnostics-status.json | grep -qi '^Cache-Control: no-store'
+  http://127.0.0.1:48099/diagnostics-status.json | grep -i '^Cache-Control: no-store' >/dev/null
 docker exec "$container" jq -e '.gateway.auth.mode == "token" and (.gateway.auth.token | length > 20)' \
   /config/.openclaw/openclaw.json >/dev/null
 stop
