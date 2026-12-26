@@ -59,18 +59,30 @@ def confirmed(result):
             and result.get("model") == ASTRA.split("/")[1])
 
 
+def completed_with_cleanup_error(result):
+    error = result.get("error")
+    return (result.get("status") == "error" and isinstance(error, dict)
+            and error.get("kind") == "cleanup")
+
+
 def execute(message, models, probe=False):
     args = ["openclaw", "agent", "exec", "--message-file", "-", "--json", "--model", models[0]]
     for model in models[1:]:
         args.extend(["--fallback", model])
     if probe:
-        args.extend(["--isolated", "--config-override", '{"tools":{"deny":["*"]}}'])
+        # Use the same configured provider, credentials and harness as run.
+        args.extend(["--config-override", '{"tools":{"deny":["*"]}}'])
     proc = subprocess.run(args, input=message, capture_output=True, encoding="utf-8", timeout=600)
-    if proc.returncode:
-        return {"status": "error"}
-    result = json.loads(proc.stdout)
+    try:
+        result = json.loads(proc.stdout)
+    except ValueError:
+        if proc.returncode:
+            return {"status": "error"}
+        raise
     if not isinstance(result, dict):
         raise ValueError()
+    if proc.returncode and not (proc.returncode == 1 and completed_with_cleanup_error(result)):
+        return {"status": "error"}
     return result
 
 
@@ -108,10 +120,21 @@ def main():
                 print("已登記相同排程，略過。", file=sys.stderr)
                 return 0
         result = execute(message, models, probe)
+        cleanup_failed = completed_with_cleanup_error(result)
+        if cleanup_failed:
+            # The answer already exists, and tools may already have acted.
+            # Do not print raw provider/cleanup diagnostics: they can contain secrets.
+            print("工作已完成，但暫存狀態清理失敗；請確認結果及狀態，不要直接重試。", file=sys.stderr)
         if probe:
+            if cleanup_failed:
+                if result.get("provider") == "openai" and result.get("model") == ASTRA.split("/")[1]:
+                    print("Astra 已回覆，但暫存狀態清理失敗。")
+                else:
+                    print("無法確認 Astra，請檢查登入、配額和網路。")
+                return 1
             print("Astra 實測成功" if confirmed(result) else "無法確認 Astra，請檢查登入、配額和網路。")
             return 0 if confirmed(result) else 1
-        if result.get("status") != "ok":
+        if result.get("status") != "ok" and not cleanup_failed:
             print("執行失敗，請檢查 openclaw models status。", file=sys.stderr)
             return 1
         print(result.get("final") or "")
@@ -119,7 +142,7 @@ def main():
             record(db, result)
         except (sqlite3.Error, ValueError, AttributeError, OverflowError):
             print("工作完成，用量未寫入。", file=sys.stderr)
-    return 0
+    return 1 if cleanup_failed else 0
 
 
 if __name__ == "__main__":

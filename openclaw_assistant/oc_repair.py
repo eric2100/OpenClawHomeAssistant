@@ -22,13 +22,17 @@ def protect(config, repair):
     if not valid(original):
         return repair()
     # Allocate and sync before doctor runs, including on nearly full disks.
-    with tempfile.TemporaryDirectory(dir=config.parent, prefix=".repair-") as folder:
-        backup = Path(folder) / "original"
+    folder = Path(tempfile.mkdtemp(dir=config.parent, prefix=".repair-"))
+    backup = folder / "original"
+    staged = False
+    keep_original = False
+    try:
         with backup.open("xb") as stream:
             os.chmod(backup, 0o600)
             stream.write(original)
             stream.flush()
             os.fsync(stream.fileno())
+        staged = True
         result = repair()
         if result == 0 or config.is_symlink():
             return result
@@ -59,6 +63,17 @@ def protect(config, repair):
                 os.link(backup, config)
         print("WARN: 已還原修復前的 openclaw.json，其他資料未變更。", file=sys.stderr)
         return result
+    except BaseException:
+        # Failure or interruption may leave the original as the only intact copy.
+        # Keep it for manual recovery, even with persistent snapshots disabled.
+        keep_original = staged and backup.exists()
+        raise
+    finally:
+        if keep_original:
+            print(f"ERROR: 復原未完成，原始設定保留於 {backup}", file=sys.stderr)
+        else:
+            backup.unlink(missing_ok=True)
+            folder.rmdir()
 
 
 if __name__ == "__main__":
