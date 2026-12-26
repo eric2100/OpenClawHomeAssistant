@@ -89,6 +89,23 @@ cli() {
   docker exec -e HOME=/config -e XDG_CONFIG_HOME=/config "$container" openclaw "$@"
 }
 
+skill_pack_ready() {
+  cli skills list --json | jq -e '
+    [.skills[] | select(.eligible and (.disabled | not)) | .name] as $names |
+    ["ha-smart-manager", "taiwan-stock-analyst", "system-security-guardian",
+     "bus-operation-assistant", "github-auto-maintainer", "humanize-zh-tw",
+     "donghua-tracker", "vietnamese-southern-translator", "podcast-smart-player"] -
+    $names | length == 0'
+}
+
+official_skill_definitions_present() {
+  cli skills list --json | jq -e '
+    [.skills[].name] as $names |
+    ["mcporter", "github", "coding-agent", "healthcheck", "summarize", "blogwatcher",
+     "gog", "skill-creator", "openai-whisper", "tmux", "nano-pdf", "weather"] -
+    $names | length == 0'
+}
+
 job_exists() {
   cli cron list --all --json | jq -e --arg name "$1" '.jobs | any(.name == $name)'
 }
@@ -145,6 +162,14 @@ docker exec "$container" oc-smart stats
 docker exec "$container" openclaw agent exec --help | grep -F -- "--fallback" >/dev/null
 wait_for disk_status
 wait_for diagnostics_ready
+wait_for skill_pack_ready
+wait_for official_skill_definitions_present
+# Validate the native per-skill setting with a disposable configuration.
+cli config set 'skills.entries.ha-smart-manager.enabled' false >/dev/null
+disabled_skill() {
+  cli skills list --json | jq -e '.skills | any(.name == "ha-smart-manager" and .disabled)'
+}
+wait_for disabled_skill
 # Drain the whole docker exec stream so a match cannot trigger SIGPIPE.
 docker exec "$container" curl --fail --silent --max-time 3 \
   http://127.0.0.1:48099/diagnostics.html | grep -F '健康與診斷' >/dev/null
@@ -167,7 +192,8 @@ cli cron add --name ci-legacy-job --every 1d --system-event 'CI legacy schedule'
 wait_for job_exists ci-legacy-job
 docker exec "$container" bash -ec '
   printf "用於相容性測試的假資料\n" > /config/clawd/MEMORY.md
-  mkdir -p /config/.openclaw/skills/ci-fixture
+  mkdir -p /config/.openclaw/skills/ci-fixture /config/.openclaw/skills/ha-smart-manager
+  printf "%s\n" "---" "name: ha-smart-manager" "description: CI preserved user skill" "---" > /config/.openclaw/skills/ha-smart-manager/SKILL.md
   printf "%s\n" "---" "name: ci-fixture" "description: Test fixture" "---" > /config/.openclaw/skills/ci-fixture/SKILL.md
 '
 stop
@@ -186,6 +212,8 @@ wait_for healthy
 wait_for disk_status
 [[ "$(ingress_pid)" == "$startup_ingress_pid" ]]
 wait_for job_exists ci-legacy-job
+wait_for skill_pack_ready
+docker exec "$container" grep -qxF 'description: CI preserved user skill' /config/.openclaw/skills/ha-smart-manager/SKILL.md
 docker exec "$container" grep -qxF '用於相容性測試的假資料' /config/clawd/MEMORY.md
 docker exec "$container" grep -qxF 'name: ci-fixture' /config/.openclaw/skills/ci-fixture/SKILL.md
 cli cron add --name ci-run-after-upgrade --at 10s --keep-after-run --no-deliver \
@@ -198,6 +226,8 @@ docker restart --time 30 "$container" >/dev/null
 wait_for healthy
 wait_for job_exists ci-legacy-job
 wait_for job_exists ci-run-after-upgrade
+wait_for skill_pack_ready
+docker exec "$container" grep -qxF 'description: CI preserved user skill' /config/.openclaw/skills/ha-smart-manager/SKILL.md
 docker exec "$container" test -f /config/clawd/MEMORY.md
 scheduled_command_ran
 check_sqlite

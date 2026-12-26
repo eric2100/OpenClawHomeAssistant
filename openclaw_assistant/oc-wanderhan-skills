@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""Install the reviewed, instruction-only skill pack without changing existing skills."""
+import argparse
+from contextlib import suppress
+import os
+from pathlib import Path
+import stat
+import sys
+
+
+NAMES = (
+    "ha-smart-manager", "taiwan-stock-analyst", "system-security-guardian",
+    "bus-operation-assistant", "github-auto-maintainer", "humanize-zh-tw",
+    "donghua-tracker", "vietnamese-southern-translator", "podcast-smart-player",
+)
+SOURCE = Path("/usr/local/share/wanderhan-skills")
+DESTINATION = Path("/config/.openclaw/skills")
+DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+
+
+def read_pack(source, names):
+    """Validate all requested shipped definitions before making any changes."""
+    definitions = {}
+    for name in names:
+        directory = source / name
+        path = directory / "SKILL.md"
+        if directory.is_symlink() or path.is_symlink() or not path.is_file():
+            raise ValueError(f"{name}: missing or invalid packaged SKILL.md")
+        content = path.read_bytes()
+        lines = content.decode("utf-8").splitlines()
+        if (len(lines) < 5 or lines[:2] != ["---", f"name: {name}"]
+                or not lines[2].startswith("description: ")
+                or not lines[2][len("description: "):].strip() or lines[3] != "---"):
+            raise ValueError(f"{name}: invalid packaged frontmatter")
+        definitions[name] = content
+    return definitions
+
+
+def status(root_fd, name):
+    try:
+        info = os.stat(name, dir_fd=root_fd, follow_symlinks=False)
+    except FileNotFoundError:
+        return "missing"
+    if stat.S_ISDIR(info.st_mode):
+        child_fd = os.open(name, DIR_FLAGS, dir_fd=root_fd)
+        try:
+            try:
+                skill = os.stat("SKILL.md", dir_fd=child_fd, follow_symlinks=False)
+            except FileNotFoundError:
+                return "existing (preserved; SKILL.md missing)"
+            if stat.S_ISREG(skill.st_mode):
+                return "installed"
+        finally:
+            os.close(child_fd)
+    return "existing (preserved; not a regular skill directory)"
+
+
+def install(root_fd, name, content):
+    # mkdir is exclusive: even an empty directory, broken symlink, or regular
+    # file from the user is a collision, not permission to replace anything.
+    try:
+        os.mkdir(name, 0o755, dir_fd=root_fd)
+    except FileExistsError:
+        return "existing (preserved)"
+    created = os.stat(name, dir_fd=root_fd, follow_symlinks=False)
+    if not stat.S_ISDIR(created.st_mode):
+        raise OSError("skill directory changed before open")
+    child_fd = None
+    try:
+        child_fd = os.open(name, DIR_FLAGS, dir_fd=root_fd)
+        if not os.path.samestat(created, os.fstat(child_fd)):
+            raise OSError("skill directory changed during open")
+        # Publish only a complete definition; never follow or overwrite a
+        # pre-existing filename. The temporary file lives in our new directory.
+        fd = os.open(".skill-install.tmp", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                     0o644, dir_fd=child_fd)
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(content)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.link(".skill-install.tmp", "SKILL.md", src_dir_fd=child_fd,
+                    dst_dir_fd=child_fd, follow_symlinks=False)
+        finally:
+            os.unlink(".skill-install.tmp", dir_fd=child_fd)
+    except OSError:
+        # Allow a retry after a failed install. Never remove a replacement
+        # directory or its contents, and preserve the original error.
+        with suppress(OSError):
+            if os.path.samestat(
+                    created, os.stat(name, dir_fd=root_fd, follow_symlinks=False)):
+                os.rmdir(name, dir_fd=root_fd)
+        raise
+    finally:
+        if child_fd is not None:
+            os.close(child_fd)
+    return "installed"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source", type=Path, default=SOURCE, help=argparse.SUPPRESS)
+    parser.add_argument("--destination", type=Path, default=DESTINATION, help=argparse.SUPPRESS)
+    parser.add_argument("action", choices=("install", "status"))
+    parser.add_argument("name", nargs="?", choices=NAMES)
+    args = parser.parse_args()
+    names = (args.name,) if args.name else NAMES
+    try:
+        if args.destination.is_symlink() or args.destination.parent.is_symlink():
+            raise ValueError("skill destination or its parent is a symbolic link")
+        if args.action == "install":
+            definitions = read_pack(args.source, names)
+            args.destination.mkdir(parents=True, exist_ok=True)
+        elif not args.destination.exists():
+            for name in names:
+                print(f"{name}: missing")
+            return 0
+        root_fd = os.open(args.destination, DIR_FLAGS)
+        try:
+            failed = False
+            for name in names:
+                try:
+                    result = (install(root_fd, name, definitions[name])
+                              if args.action == "install" else status(root_fd, name))
+                    print(f"{name}: {result}")
+                except OSError:
+                    # Keep diagnostics free from user paths, settings and file contents.
+                    print(f"ERROR: {name}: operation failed; existing data preserved", file=sys.stderr)
+                    failed = True
+            return int(failed)
+        finally:
+            os.close(root_fd)
+    except (OSError, ValueError) as error:
+        # ValueError messages above contain only fixed names/validation reasons.
+        # Do not print arbitrary paths or source file contents in error logs.
+        detail = str(error) if type(error) is ValueError else "cannot access skill pack or destination"
+        print(f"ERROR: {detail}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
