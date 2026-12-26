@@ -89,6 +89,30 @@ class WanderhanSkillsTests(unittest.TestCase):
                 self.assertEqual(retry.returncode, 0, retry.stderr)
                 self.assertEqual((self.dest / name / "SKILL.md").read_bytes(), content)
 
+    def test_replacement_before_directory_open_is_preserved(self):
+        install = runpy.run_path(str(HELPER))["install"]
+        self.dest.mkdir()
+        root_fd = os.open(self.dest, os.O_RDONLY | os.O_DIRECTORY)
+        self.addCleanup(os.close, root_fd)
+        real_open = os.open
+        for index, fail_open in enumerate((True, False)):
+            name = NAMES[index]
+            target = self.dest / name
+
+            def replace_before_open(path, *args, **kwargs):
+                if path == name:
+                    target.rename(self.root / f"moved-{index}")
+                    target.mkdir()
+                    if fail_open:
+                        raise OSError(errno.EIO, "open failed")
+                return real_open(path, *args, **kwargs)
+
+            with self.subTest(fail_open=fail_open), patch.object(os, "open", replace_before_open):
+                with self.assertRaises(OSError):
+                    install(root_fd, name, b"definition")
+                self.assertTrue(target.is_dir())
+                self.assertEqual(list(target.iterdir()), [])
+
     def test_failed_install_preserves_a_replacement_directory(self):
         install = runpy.run_path(str(HELPER))["install"]
         self.dest.mkdir()

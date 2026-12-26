@@ -62,9 +62,14 @@ def install(root_fd, name, content):
         os.mkdir(name, 0o755, dir_fd=root_fd)
     except FileExistsError:
         return "existing (preserved)"
+    created = os.stat(name, dir_fd=root_fd, follow_symlinks=False)
+    if not stat.S_ISDIR(created.st_mode):
+        raise OSError("skill directory changed before open")
     child_fd = None
     try:
         child_fd = os.open(name, DIR_FLAGS, dir_fd=root_fd)
+        if not os.path.samestat(created, os.fstat(child_fd)):
+            raise OSError("skill directory changed during open")
         # Publish only a complete definition; never follow or overwrite a
         # pre-existing filename. The temporary file lives in our new directory.
         fd = os.open(".skill-install.tmp", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
@@ -82,8 +87,8 @@ def install(root_fd, name, content):
         # Allow a retry after a failed install. Never remove a replacement
         # directory or its contents, and preserve the original error.
         with suppress(OSError):
-            if child_fd is None or os.path.samestat(
-                    os.fstat(child_fd), os.stat(name, dir_fd=root_fd, follow_symlinks=False)):
+            if os.path.samestat(
+                    created, os.stat(name, dir_fd=root_fd, follow_symlinks=False)):
                 os.rmdir(name, dir_fd=root_fd)
         raise
     finally:
