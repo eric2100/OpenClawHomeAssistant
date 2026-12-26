@@ -102,3 +102,20 @@ backup="$(mktemp -d /config/skill-backup.XXXXXX)" &&
 ## 從原版移轉與回復
 
 請依[設定、Skills、記憶及排程移轉指南](MIGRATION.md)備份、確認原版與候選版的資料位置，並測試回復。
+
+## 智慧分流（選用）
+
+在附加元件終端機執行。僅使用可信任的工作內容，run 可呼叫現有工具並使用供應商額度。
+
+```sh
+printf '%s' '分析台股財報' | oc-smart plan
+oc-smart probe
+printf '%s' '說明 Python 的生成器' | oc-smart run --mode expert
+oc-smart stats
+```
+
+plan 只預覽。probe 送出簡短測試，可能計費。run 依關鍵字將分析、文件、程式與 HA 工作送到 GPT-6.3 Astra，核心判定可轉用備援時使用 6.2 Astra。其他工作使用 DeepSeek V4 Flash，避免自動跨供應商傳送。可用 --mode daily 或 expert 指定。視窗上限依帳號與核心決定。每次為獨立工作，未變更原有聊天、Telegram、排程和預設模型。Telegram 由核心處理安全重試，送出結果不明時不強制重送。
+
+排程呼叫 run 時加上 --job-key report-20261226-2030 等每時段唯一值。先登記再執行，失敗也保留，確認結果後才可換鍵重試。stats 只統計此入口成功工作，未回報的用量以 0 計。磁碟警示時可執行 oc-cleanup 檢視清理選項。
+
+啟動連續失敗八次後重試間隔延長至五分鐘。自動修復前會暫存有效 JSON，修復失敗且設定消失、變空或無法解析並未通過驗證時還原。這不會降級核心或還原 SQLite，完整復原請依移轉指南操作。
