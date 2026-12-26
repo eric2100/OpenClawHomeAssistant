@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Install the reviewed, instruction-only skill pack without changing existing skills."""
 import argparse
+from contextlib import suppress
 import os
 from pathlib import Path
 import stat
@@ -61,8 +62,9 @@ def install(root_fd, name, content):
         os.mkdir(name, 0o755, dir_fd=root_fd)
     except FileExistsError:
         return "existing (preserved)"
-    child_fd = os.open(name, DIR_FLAGS, dir_fd=root_fd)
+    child_fd = None
     try:
+        child_fd = os.open(name, DIR_FLAGS, dir_fd=root_fd)
         # Publish only a complete definition; never follow or overwrite a
         # pre-existing filename. The temporary file lives in our new directory.
         fd = os.open(".skill-install.tmp", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
@@ -76,8 +78,17 @@ def install(root_fd, name, content):
                     dst_dir_fd=child_fd, follow_symlinks=False)
         finally:
             os.unlink(".skill-install.tmp", dir_fd=child_fd)
+    except OSError:
+        # Allow a retry after a failed install. Never remove a replacement
+        # directory or its contents, and preserve the original error.
+        with suppress(OSError):
+            if child_fd is None or os.path.samestat(
+                    os.fstat(child_fd), os.stat(name, dir_fd=root_fd, follow_symlinks=False)):
+                os.rmdir(name, dir_fd=root_fd)
+        raise
     finally:
-        os.close(child_fd)
+        if child_fd is not None:
+            os.close(child_fd)
     return "installed"
 
 

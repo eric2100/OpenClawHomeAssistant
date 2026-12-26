@@ -1,8 +1,12 @@
 """Offline contracts for the add-on's custom skill pack."""
+import errno
+import os
+import runpy
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 ADDON = ROOT / "openclaw_assistant"
@@ -67,6 +71,41 @@ class WanderhanSkillsTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual({p.name for p in self.dest.iterdir()}, {NAMES[1]})
         self.assertIn(f"{NAMES[1]}: installed", self.invoke("status", NAMES[1]).stdout)
+
+    def test_failed_install_can_be_retried(self):
+        install = runpy.run_path(str(HELPER))["install"]
+        self.dest.mkdir()
+        root_fd = os.open(self.dest, os.O_RDONLY | os.O_DIRECTORY)
+        self.addCleanup(os.close, root_fd)
+        for name, operation in zip(NAMES, ("open", "fsync", "link")):
+            with self.subTest(operation=operation):
+                content = (SOURCE / name / "SKILL.md").read_bytes()
+                with patch.object(os, operation, side_effect=OSError(errno.ENOSPC, "disk full")):
+                    with self.assertRaises(OSError) as error:
+                        install(root_fd, name, content)
+                self.assertEqual(error.exception.errno, errno.ENOSPC)
+                self.assertFalse((self.dest / name).exists())
+                retry = self.invoke("install", name)
+                self.assertEqual(retry.returncode, 0, retry.stderr)
+                self.assertEqual((self.dest / name / "SKILL.md").read_bytes(), content)
+
+    def test_failed_install_preserves_a_replacement_directory(self):
+        install = runpy.run_path(str(HELPER))["install"]
+        self.dest.mkdir()
+        root_fd = os.open(self.dest, os.O_RDONLY | os.O_DIRECTORY)
+        self.addCleanup(os.close, root_fd)
+        target = self.dest / NAMES[0]
+
+        def replace_directory(*args, **kwargs):
+            target.rename(self.root / "moved")
+            target.mkdir()
+            raise OSError(errno.ENOSPC, "disk full")
+
+        with patch.object(os, "link", side_effect=replace_directory):
+            with self.assertRaises(OSError):
+                install(root_fd, NAMES[0], b"definition")
+        self.assertTrue(target.is_dir())
+        self.assertEqual(list(target.iterdir()), [])
 
     def test_existing_empty_folder_file_and_symlink_never_overwritten(self):
         self.dest.mkdir()
