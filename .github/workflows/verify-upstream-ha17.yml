@@ -16,6 +16,7 @@ jobs:
           persist-credentials: false
       - name: Check tracked files and pinned model contract
         run: |
+          git rev-parse HEAD
           git fsck --no-dangling
           git ls-files | wc -l
           git grep -l 'gpt-6.3-astra' | sort
