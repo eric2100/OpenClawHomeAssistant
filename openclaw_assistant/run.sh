@@ -1570,7 +1570,7 @@ attempt_doctor_fix() {
   # --non-interactive is required: there is no TTY here, and without it doctor
   # only prints advisory notices and skips the repairs that need confirmation.
   # --yes accepts repair defaults so migrations are not deferred.
-  if openclaw doctor --fix --non-interactive --yes; then
+  if python3 "$HELPER_PATH" guarded-doctor; then
     echo "INFO: 'openclaw doctor --fix' completed; retrying gateway startup."
   else
     echo "WARN: 'openclaw doctor --fix' exited non-zero — the repair did not fully complete."
@@ -1658,7 +1658,10 @@ while true; do
   fi
   GW_FAIL_STREAK=$((GW_FAIL_STREAK + 1))
   GW_BACKOFF=$((2 ** (GW_FAIL_STREAK < 6 ? GW_FAIL_STREAK : 6)))
-  if [ "$GW_BACKOFF" -gt 60 ]; then
+  # Give persistent startup failures more time without delaying transient recovery.
+  if [ "$GW_FAIL_STREAK" -ge 8 ]; then
+    GW_BACKOFF=300
+  elif [ "$GW_BACKOFF" -gt 60 ]; then
     GW_BACKOFF=60
   fi
 

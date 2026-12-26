@@ -1,0 +1,28 @@
+name: Upstream HA contribution checks
+on:
+  push:
+    branches: [verify/ha-contributions-1226]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          bash -n openclaw_assistant/run.sh
+          python3 -m py_compile openclaw_assistant/{oc_config_helper,render_nginx}.py
+          python3 -B -m unittest discover -v -s tests -p test_doctor_recovery.py
+          bash tests/gateway_backoff.sh
+          /usr/bin/python3 - <<'PY'
+          from pathlib import Path
+          import yaml
+          def shape(x):
+              return {k:shape(v) for k,v in x.items()} if isinstance(x,dict) else type(x)
+          def read(locale):
+              return yaml.safe_load(Path(f'openclaw_assistant/translations/{locale}.yaml').read_text())
+          assert shape(read('en')) == shape(read('zh-Hant'))
+          print(len(read('en')['configuration']), 'settings matched')
+          PY
