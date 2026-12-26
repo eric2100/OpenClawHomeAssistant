@@ -1,0 +1,38 @@
+name: Upstream core verification
+on:
+  push:
+    branches: [audit/upstream-20261221-ha17]
+permissions:
+  contents: read
+jobs:
+  core:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: openclaw/openclaw
+          ref: 65b513ad40242d1357f02104f3d2a30d1681f6d6
+          persist-credentials: false
+      - name: Check tracked files and pinned model contract
+        run: |
+          git fsck --no-dangling
+          git ls-files | wc -l
+          git grep -l 'gpt-6.3-astra' | sort
+          grep -F '"gpt-6.3-astra"' extensions/openai/openclaw.plugin.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install --global pnpm@12.15.0
+      - run: pnpm install --frozen-lockfile
+        id: deps
+      - name: Model contract regression
+        run: pnpm exec vitest run extensions/openai/model-route-contract.test.ts extensions/openai/openai-codex-discovery.test.ts extensions/openai/openai-provider.test.ts packages/ai/src/providers/openai-reasoning-effort.test.ts
+      - name: Project checks
+        if: always() && steps.deps.outcome == 'success'
+        run: pnpm check
+        timeout-minutes: 20
+      - name: Project tests
+        if: always() && steps.deps.outcome == 'success'
+        run: pnpm test
+        timeout-minutes: 40
