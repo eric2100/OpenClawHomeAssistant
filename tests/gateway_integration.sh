@@ -140,6 +140,9 @@ done
 echo '::group::Fresh candidate install'
 start openclaw-candidate fresh
 wait_for healthy
+printf "Python" | docker exec -i "$container" oc-smart plan | grep -F "openai/gpt-6.3-astra"
+docker exec "$container" oc-smart stats
+docker exec "$container" openclaw agent exec --help | grep -F -- "--fallback" >/dev/null
 wait_for disk_status
 wait_for diagnostics_ready
 # Drain the whole docker exec stream so a match cannot trigger SIGPIPE.

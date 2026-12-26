@@ -148,6 +148,7 @@ ARG BUILD_VERSION
 ENV ADDON_VERSION=${BUILD_VERSION}
 
 COPY --chmod=0755 oc_smart.py /usr/local/bin/oc-smart
+COPY oc_repair.py /oc_repair.py
 COPY run.sh /run.sh
 COPY oc_config_helper.py /oc_config_helper.py
 COPY oc_upgrade.py /oc_upgrade.py

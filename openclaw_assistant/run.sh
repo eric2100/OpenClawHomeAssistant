@@ -1366,7 +1366,11 @@ attempt_doctor_fix() {
   # --non-interactive is required: there is no TTY here, and without it doctor
   # only prints advisory notices and skips the repairs that need confirmation.
   # --yes accepts repair defaults so migrations are not deferred.
-  if openclaw doctor --fix --non-interactive --yes; then
+  local repair_helper="/oc_repair.py"
+  if [ ! -f "$repair_helper" ]; then
+    repair_helper="$(dirname "$0")/oc_repair.py"
+  fi
+  if python3 "$repair_helper" "$OPENCLAW_CONFIG_PATH" openclaw doctor --fix --non-interactive --yes; then
     echo "INFO: 'openclaw doctor --fix' completed; retrying gateway startup."
   else
     echo "WARN: 'openclaw doctor --fix' exited non-zero — the repair did not fully complete."
@@ -1468,6 +1472,9 @@ while true; do
     GW_BACKOFF=2
   fi
 
+  if [ "$GW_FAIL_STREAK" -ge 8 ]; then
+    GW_BACKOFF=300
+  fi
   if [ "$GW_FAIL_STREAK" -ge 5 ]; then
     echo "ERROR: OpenClaw runtime has failed ${GW_FAIL_STREAK} times in a row."
     echo "ERROR: The terminal and add-on page stay available — open the terminal and run:"
