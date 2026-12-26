@@ -16,22 +16,21 @@ spec.loader.exec_module(helper)
 class DoctorRecovery(unittest.TestCase):
     def test_failed_doctor(self):
         original = b'{"gateway":{}}'
-        with tempfile.TemporaryDirectory() as root:
-            config = Path(root) / "openclaw.json"
-            for after in (None, b"", b"  ", b'{"new":1}', b'{a: 1}', b'{"partial":'):
-                with self.subTest(after=after):
-                    config.write_bytes(original)
+        for after in (None, b"", b"  ", b'{"new":1}', b'{a: 1}', b'{"partial":'):
+            with self.subTest(after=after), tempfile.TemporaryDirectory() as root:
+                config = Path(root) / "openclaw.json"
+                config.write_bytes(original)
 
-                    def repair():
-                        if after is None:
-                            config.unlink()
-                        else:
-                            config.write_bytes(after)
-                        return 1
+                def repair():
+                    if after is None:
+                        config.unlink()
+                    else:
+                        config.write_bytes(after)
+                    return 1
 
-                    self.assertEqual(helper.guarded_doctor(config, repair), 1)
-                    self.assertEqual(config.read_bytes(), after if after and after.strip() else original)
-                    self.assertEqual(list(config.parent.glob(".doctor-*")), [])
+                self.assertEqual(helper.guarded_doctor(config, repair), 1)
+                self.assertEqual(config.read_bytes(), after if after and after.strip() else original)
+                self.assertEqual(list(config.parent.glob(".doctor-*")), [])
 
     def test_preserve_original_when_restore_fails(self):
         original = b'{"gateway":{"auth":{"token":"fixture-secret"}}}'
