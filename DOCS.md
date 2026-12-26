@@ -787,6 +787,22 @@ OpenClaw ships with premade skills (e.g., web search, file management). On each 
 
 This means built-in skills survive image rebuilds, and any customizations you make to skill files are preserved.
 
+### Wanderhan skill pack
+
+The add-on ships nine reviewed, instruction-only skills in a separate image directory. On startup it installs **missing skill directories only** under `/config/.openclaw/skills/`, after the existing upstream skills sync. Any existing same-name directory, file or symlink is preserved, including incomplete directories. No credentials, new schedules, third-party packages or tool permissions are configured by this pack.
+
+See the [繁體中文技能指南](openclaw_assistant/DOCS.md#專屬技能) for the skill catalog, per-skill disabling, safe manual updates and official skill dependency checks. In the add-on terminal:
+
+```sh
+oc-wanderhan-skills status
+oc-wanderhan-skills install
+openclaw skills list
+openclaw skills check
+openclaw config set 'skills.entries.ha-smart-manager.enabled' false
+```
+
+`status` reports directory/file presence, not runtime eligibility. Use the OpenClaw commands to check eligibility. Existing per-agent filters, per-skill settings and same-name higher-priority workspace skills still apply. The skill definitions provide behavioral guidance, not a permission boundary; configure tool permissions separately. Use the native disabled setting rather than deleting the directory, since the next startup reinstalls missing directories.
+
 ### How user-installed skills work
 
 By default, user-installed npm skills and global packages are **ephemeral** to keep Home Assistant backups small.

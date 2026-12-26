@@ -374,6 +374,12 @@ else
   echo "WARN: Built-in skills directory not found at $IMAGE_SKILLS_DIR"
 fi
 
+# The add-on's reviewed skill pack is separate from the upstream rsync source.
+# Only install missing directories; collisions and customizations are preserved.
+if ! oc-wanderhan-skills install; then
+  echo "WARN: Custom skill pack installation incomplete; run oc-wanderhan-skills status in the terminal."
+fi
+
 # ------------------------------------------------------------------------------
 # Optional persistence for user-installed node skills across Docker image rebuilds.
 # When enabled, redirect npm/pnpm global installs to /config/.node_global so
