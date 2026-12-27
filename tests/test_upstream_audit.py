@@ -48,7 +48,13 @@ class UpstreamAuditTests(unittest.TestCase):
             result = self.invoke(task)
             self.assertEqual(result.returncode, 0, result.stderr)
         expected = ["check --timed --stage " + stage
-                    for stage in ("preflight", "typecheck", "lint", "policy")]
+                    for stage in ("preflight", "typecheck", "policy")]
+        expected.extend(["format:check", "lint --only=extensions --only=scripts --threads=1"])
+        expected.extend(
+            "exec node --import ./scripts/tsx.mjs scripts/run-oxlint-shards.mts "
+            f"--only=core --split-core --core-stripe={i}/5 --threads=1"
+            for i in range(1, 6)
+        )
         for i, count in enumerate([16, 10, 24, 8] + [1] * 9):
             command = f"test test/vitest/vitest.{i}.config.ts"
             for part in range(1, count + 1):
@@ -59,15 +65,46 @@ class UpstreamAuditTests(unittest.TestCase):
         self.assertEqual(self.invoke("test-agentic-1").returncode, 0)
         self.assertIn("--max-old-space-size=6144 2", (self.cwd / "limits").read_text())
 
+    def test_timer_diagnostic_is_separate_from_the_audit(self):
+        workflow = (ROOT / ".github/workflows/verify-upstream-ha17.yml").read_text()
+        self.assertIn("failure() && steps.suite.outcome == 'failure' && matrix.task == 'test-extensions-4'", workflow)
+        self.assertIn('git restore -- "$fixture"', workflow)
+        self.assertNotIn("continue-on-error", workflow)
+
+    def test_extension_worker_limit(self):
+        self.assertEqual(self.invoke("test-extensions-5").returncode, 0)
+        self.assertEqual((self.cwd / "limits").read_text().split()[-1], "2")
+
+    def test_terminal_heavy_shard_runs_serially(self):
+        self.assertEqual(self.invoke("test-core-runtime-7").returncode, 0)
+        self.assertEqual((self.cwd / "limits").read_text().split()[-1], "1")
+
+    @unittest.skipUnless(shutil.which("npm"), "Node toolchain test needs npm")
     def test_runtime_uses_private_node(self):
         self.assertEqual(self.invoke("test-core-runtime-16").returncode, 0)
         self.assertEqual((self.cwd / "limits").read_text().split()[-1], "2")
         workflow = (ROOT / ".github/workflows/verify-upstream-ha17.yml").read_text()
-        self.assertIn('install -m 700 "$(command -v node)" "$private_bin/node"', workflow)
-        self.assertIn('echo "$private_bin" >> "$GITHUB_PATH"', workflow)
+        section = workflow.split("      - name: Use a private Node path", 1)[1]
+        script = section.split("run: |", 1)[1].split("      - name:", 1)[0]
+        paths = self.cwd / "github_path"
+        env = dict(os.environ, HOME=str(self.cwd), GITHUB_PATH=str(paths))
+        subprocess.run(["bash", "-ec", script], env=env, check=True)
+        private = Path(paths.read_text().strip())
+        self.assertEqual(private.stat().st_mode & 0o077, 0)
+        fake = self.cwd / "npm"
+        fake.write_text("#!/bin/sh\nexit 9\n")
+        fake.chmod(0o755)
+        env["PATH"] = f"{self.cwd}:{env['PATH']}"
+        version = subprocess.check_output(
+            [private / "node", "-e", (
+                'const bin = require("node:path").dirname(process.execPath);'
+                'const npm = require("node:fs").existsSync(bin + "/npm") ? bin + "/npm" : "npm";'
+                'process.stdout.write(require("node:child_process").execFileSync(npm, ["-v"]));'
+            )], env=env, text=True)
+        self.assertEqual(version, subprocess.check_output(["npm", "-v"], text=True))
 
     def test_invalid_selection_never_runs_full_suite(self):
-        for task in ("test-core-runtime-17", "unknown", "check-other"):
+        for task in ("test-core-runtime-17", "unknown", "check-other", "check-lint-core-6"):
             self.assertNotEqual(self.invoke(task).returncode, 0)
         for value in ("[]", "Array(13).fill({name:'a',config:'test/vitest/vitest.a.config.ts'})",
                       "[{name:'a',config:'../outside'}]"):
@@ -77,5 +114,5 @@ class UpstreamAuditTests(unittest.TestCase):
         self.assertFalse(self.calls.exists())
 
     def test_check_and_test_preserve_failures(self):
-        for task in ("check-lint", "test-core-runtime-2"):
+        for task in ("check-lint", "check-format", "check-lint-core-3", "test-core-runtime-2"):
             self.assertEqual(self.invoke(task, 23).returncode, 23)

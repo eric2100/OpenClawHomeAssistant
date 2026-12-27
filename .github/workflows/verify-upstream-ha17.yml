@@ -79,6 +79,8 @@ jobs:
         run: |
           private_bin=$(mktemp -d "$HOME/audit-node.XXXXXXXX")
           install -m 700 "$(command -v node)" "$private_bin/node"
+          # Upstream resolves the bundled npm next to process.execPath before PATH.
+          ln -s "$(command -v npm)" "$private_bin/npm"
           echo "$private_bin" >> "$GITHUB_PATH"
       - name: Install the upstream pinned Bun for subprocess tests
         if: startsWith(matrix.task, 'test-')
@@ -100,3 +102,12 @@ jobs:
           path: ${{ runner.temp }}/upstream-${{ matrix.task }}.log
           retention-days: 7
           if-no-files-found: error
+      - name: Trace Tlon timers separately after a failed extension audit
+        if: failure() && steps.suite.outcome == 'failure' && matrix.task == 'test-extensions-4'
+        timeout-minutes: 10
+        run: |
+          fixture=extensions/tlon/src/monitor/index.test.ts
+          git diff --exit-code -- "$fixture"
+          trap 'git restore -- "$fixture"' EXIT
+          sed -i '/vi.useFakeTimers({ toFake: .*setImmediate/a\      for (const key of ["setImmediate", "clearImmediate"]) { globalThis[key] = new Proxy(globalThis[key], { apply(fn, ctx, args) { const result = Reflect.apply(fn, ctx, args); console.trace(key, Number(key === "setImmediate" ? result : args[0])); return result; } }); }' "$fixture"
+          pnpm test "$fixture" -t "delivers the selected model prefix"

@@ -2,9 +2,19 @@
 # Run from the pinned OpenClaw checkout, without any HA configuration.
 set -euo pipefail
 
+if [[ ${1:-} == check-* ]]; then
+  export GOMAXPROCS=2 GOMEMLIMIT=5GiB RAYON_NUM_THREADS=2 OPENCLAW_OXLINT_SHARDS_SERIAL=1
+fi
 case "${1:-}" in
-  check-preflight|check-typecheck|check-lint|check-policy)
-    export GOMAXPROCS=2 GOMEMLIMIT=5GiB RAYON_NUM_THREADS=2 OPENCLAW_OXLINT_SHARDS_SERIAL=1
+  check-format) exec pnpm format:check ;;
+  # Keep the UI guards and stylelint in the upstream lint wrapper. Run the
+  # five native core stripes separately so each has its own runner.
+  check-lint) exec pnpm lint --only=extensions --only=scripts --threads=1 ;;
+  check-lint-core-[1-5])
+    exec pnpm exec node --import ./scripts/tsx.mjs scripts/run-oxlint-shards.mts \
+      --only=core --split-core --core-stripe="${1##*-}/5" --threads=1
+    ;;
+  check-preflight|check-typecheck|check-policy)
     exec pnpm check --timed --stage "${1#check-}"
     ;;
   plan|test-*) ;;
@@ -35,7 +45,9 @@ if (configs.size !== 13 || [...parts.keys()].some(name => !tasks.has("test-" + n
 }
 const task = process.argv[2];
 if (task === "plan") {
-  console.log(JSON.stringify({task: ["check-preflight", "check-typecheck", "check-lint", "check-policy", ...tasks.keys()]}));
+  const coreLint = Array.from({ length: 5 }, (_, i) => "check-lint-core-" + (i + 1));
+  const checks = ["check-preflight", "check-typecheck", "check-lint", "check-format", "check-policy"];
+  console.log(JSON.stringify({task: [...checks, ...coreLint, ...tasks.keys()]}));
 } else {
   if (!tasks.has(task)) throw new Error("Unknown audit task");
   console.log(tasks.get(task).join("\n"));
@@ -52,8 +64,10 @@ mapfile -t args <<< "$selection"
 if [[ $1 == test-agentic-* ]]; then
   export NODE_OPTIONS="${NODE_OPTIONS:-} --max-old-space-size=6144"
 fi
-if [[ $1 == test-agentic-* || $1 == test-core-runtime-* ]]; then
-  export OPENCLAW_VITEST_MAX_WORKERS=2
-fi
+case "$1" in
+  # Shard 7/16 of this pin contains the timing-sensitive TUI PTY tests.
+  test-core-runtime-7) export OPENCLAW_VITEST_MAX_WORKERS=1 ;;
+  test-agentic-*|test-core-runtime-*|test-extensions-*) export OPENCLAW_VITEST_MAX_WORKERS=2 ;;
+esac
 printf 'Selected %s\n' "${args[@]}"
 exec pnpm test "${args[@]}"
