@@ -3,29 +3,50 @@
 set -euo pipefail
 
 case "${1:-}" in
-  check)
-    # Leave CPU and memory headroom for the hosted runner during typecheck/lint.
-    export GOMAXPROCS=2 GOMEMLIMIT=8GiB RAYON_NUM_THREADS=2
-    exec pnpm check --timed
+  check-preflight|check-typecheck|check-lint|check-policy)
+    export GOMAXPROCS=2 GOMEMLIMIT=5GiB RAYON_NUM_THREADS=2 OPENCLAW_OXLINT_SHARDS_SERIAL=1
+    exec pnpm check --timed --stage "${1#check-}"
     ;;
-  test-[1-4]) group=${1#test-} ;;
-  *) echo "Expected check or test-1 through test-4" >&2; exit 2 ;;
+  plan|test-*) ;;
+  *) echo "Expected plan or a task from the audit matrix" >&2; exit 2 ;;
 esac
 
-# Use the same aggregate configs as the upstream CI-mode full suite.
-# Capture Node's status before mapfile. Empty arguments would run ALL tests.
-selection=$(node --input-type=module - "$group" <<'JS'
-import { fullSuiteVitestShards } from "./test/vitest/vitest.test-shards.mjs";
-const configs = fullSuiteVitestShards.map(shard => shard.config);
-if (configs.length < 4 || new Set(configs).size !== configs.length ||
-    configs.some(path => !/^test\/vitest\/vitest\.[\w.-]+\.config\.ts$/.test(path))) {
-  throw new Error("Invalid or duplicate upstream test configurations");
+# Plan and execute from the same pinned manifest. Never invoke pnpm with no target.
+selection=$(node --input-type=module - "$1" <<'JS'
+import { fullSuiteVitestShards as suites } from "./test/vitest/vitest.test-shards.mjs";
+const parts = new Map([["core-runtime", 8], ["core-tooling", 10], ["agentic", 10], ["extensions", 8]]);
+const tasks = new Map();
+const configs = new Set();
+for (const { name, config } of suites) {
+  if (!/^[a-z][a-z0-9-]+$/.test(name) || typeof name !== "string" ||
+      !/^test\/vitest\/vitest\.[\w.-]+\.config\.ts$/.test(config) || configs.has(config)) {
+    throw new Error("Invalid or duplicate upstream test configuration");
+  }
+  configs.add(config);
+  const count = parts.get(name) ?? 1;
+  for (let i = 1; i <= count; i++) {
+    const key = "test-" + name + "-" + i;
+    if (tasks.has(key)) throw new Error("Duplicate upstream suite name");
+    tasks.set(key, count === 1 ? [config] : [config, "--shard=" + i + "/" + count]);
+  }
 }
-const group = Number(process.argv[2]);
-console.log(configs.filter((_, i) => i % 4 === group - 1).join("\n"));
+if (configs.size !== 13 || [...parts.keys()].some(name => !tasks.has("test-" + name + "-1"))) {
+  throw new Error("Unexpected pinned upstream manifest");
+}
+const task = process.argv[2];
+if (task === "plan") {
+  console.log(JSON.stringify({task: ["check-preflight", "check-typecheck", "check-lint", "check-policy", ...tasks.keys()]}));
+} else {
+  if (!tasks.has(task)) throw new Error("Unknown audit task");
+  console.log(tasks.get(task).join("\n"));
+}
 JS
 )
 : "${selection:?No test configurations selected}"
-mapfile -t configs <<< "$selection"
-printf 'Selected %s\n' "${configs[@]}"
-exec pnpm test "${configs[@]}"
+if [[ $1 == plan ]]; then
+  echo "$selection"
+  exit 0
+fi
+mapfile -t args <<< "$selection"
+printf 'Selected %s\n' "${args[@]}"
+exec pnpm test "${args[@]}"

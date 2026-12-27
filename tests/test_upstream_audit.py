@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 import shutil
@@ -24,7 +25,7 @@ class UpstreamAuditTests(unittest.TestCase):
         self.manifest.parent.mkdir(parents=True)
         self.manifest.write_text(
             "export const fullSuiteVitestShards = Array.from({length:13},"
-            " (_,i) => ({config:'test/vitest/vitest.'+i+'.config.ts'}));"
+            " (_,i) => ({name:['core-runtime','core-tooling','agentic','extensions'][i] ?? 'small-'+i,config:'test/vitest/vitest.'+i+'.config.ts'}));"
         )
 
     def invoke(self, task, code=0):
@@ -32,23 +33,38 @@ class UpstreamAuditTests(unittest.TestCase):
         return subprocess.run(["bash", str(SCRIPT), task], cwd=self.cwd, env=env,
                               capture_output=True, text=True, timeout=10)
 
-    def test_each_config_runs_exactly_once(self):
-        for task in ("test-1", "test-2", "test-3", "test-4"):
+    def test_root_checkout(self):
+        workflow = (ROOT / ".github/workflows/verify-upstream-ha17.yml").read_text()
+        self.assertNotIn("path: upstream", workflow)
+        self.assertNotIn("working-directory: upstream", workflow)
+        self.assertIn('git rev-parse --show-toplevel', workflow)
+
+    def test_complete_non_overlapping_matrix(self):
+        result = self.invoke("plan")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        tasks = json.loads(result.stdout)["task"]
+        self.assertEqual(len(set(tasks)), len(tasks))
+        for task in tasks:
             result = self.invoke(task)
             self.assertEqual(result.returncode, 0, result.stderr)
-        calls = self.calls.read_text().splitlines()
-        self.assertEqual(len(calls), 4)
-        self.assertTrue(all(call.startswith("test test/vitest/") for call in calls))
-        self.assertCountEqual([arg for call in calls for arg in call.split()[1:]],
-                              [f"test/vitest/vitest.{i}.config.ts" for i in range(13)])
+        expected = ["check --timed --stage " + stage
+                    for stage in ("preflight", "typecheck", "lint", "policy")]
+        for i, count in enumerate([8, 10, 10, 8] + [1] * 9):
+            command = f"test test/vitest/vitest.{i}.config.ts"
+            for part in range(1, count + 1):
+                expected.append(command + (f" --shard={part}/{count}" if count > 1 else ""))
+        self.assertCountEqual(self.calls.read_text().splitlines(), expected)
 
-    def test_empty_group_cannot_fall_back_to_full_suite(self):
-        self.manifest.write_text("export const fullSuiteVitestShards = [];")
-        self.assertNotEqual(self.invoke("test-1").returncode, 0)
-        self.assertNotEqual(self.invoke("test-5").returncode, 0)
+    def test_invalid_selection_never_runs_full_suite(self):
+        for task in ("test-core-runtime-9", "unknown", "check-other"):
+            self.assertNotEqual(self.invoke(task).returncode, 0)
+        for value in ("[]", "Array(13).fill({name:'a',config:'test/vitest/vitest.a.config.ts'})",
+                      "[{name:'a',config:'../outside'}]"):
+            self.manifest.write_text("export const fullSuiteVitestShards = " + value)
+            self.assertNotEqual(self.invoke("plan").returncode, 0)
+            self.assertNotEqual(self.invoke("test-core-runtime-1").returncode, 0)
         self.assertFalse(self.calls.exists())
 
     def test_check_and_test_preserve_failures(self):
-        for task in ("check", "test-2"):
+        for task in ("check-lint", "test-core-runtime-2"):
             self.assertEqual(self.invoke(task, 23).returncode, 23)
-        self.assertEqual(self.calls.read_text().splitlines()[0], "check --timed")
