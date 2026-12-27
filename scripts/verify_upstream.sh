@@ -43,14 +43,28 @@ for (const { name, config } of suites) {
 if (configs.size !== 13 || [...parts.keys()].some(name => !tasks.has("test-" + name + "-1"))) {
   throw new Error("Unexpected pinned upstream manifest");
 }
+// Run these cases in a fresh process. Use the same expression for both
+// halves so the rest of each file still runs in its original shard.
+const isolated = new Map();
+function isolate(shard, name, path, title) {
+  tasks.get(shard).push("-t", "^(?!.*" + title + ")");
+  isolated.set("test-solo-" + name, [path, "-t", title]);
+}
+isolate("test-core-runtime-14", "terminal", "src/tui/tui-console-pty.e2e.test.ts",
+  "keeps subsystem warnings off a remote terminal");
+isolate("test-agentic-5", "gateway", "src/gateway/server.participation-role-transitions.test.ts",
+  "applies membership removal to preparing and streaming sends after switching to invited");
+isolate("test-extensions-4", "tlon", "extensions/tlon/src/monitor/index.test.ts",
+  "delivers the selected model prefix through the shared dispatcher");
 const task = process.argv[2];
 if (task === "plan") {
   const coreLint = Array.from({ length: 5 }, (_, i) => "check-lint-core-" + (i + 1));
   const checks = ["check-preflight", "check-typecheck", "check-lint", "check-format", "check-policy"];
-  console.log(JSON.stringify({task: [...checks, ...coreLint, ...tasks.keys()]}));
+  console.log(JSON.stringify({task: [...isolated.keys(), ...checks, ...coreLint, ...tasks.keys()]}));
 } else {
-  if (!tasks.has(task)) throw new Error("Unknown audit task");
-  console.log(tasks.get(task).join("\n"));
+  const args = isolated.get(task) ?? tasks.get(task);
+  if (!args) throw new Error("Unknown audit task");
+  console.log(args.join("\n"));
 }
 JS
 )

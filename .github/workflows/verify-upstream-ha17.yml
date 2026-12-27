@@ -94,6 +94,11 @@ jobs:
           set -o pipefail
           { time bash "$RUNNER_TEMP/audit/scripts/verify_upstream.sh" "${{ matrix.task }}"; } 2>&1 |
             tee "$RUNNER_TEMP/upstream-${{ matrix.task }}.log"
+          if [[ "${{ matrix.task }}" == test-solo-* ]]; then
+            # A filter matching no tests must not make an isolated job green.
+            perl -pe 's/\e\[[0-9;]*m//g' "$RUNNER_TEMP/upstream-${{ matrix.task }}.log" |
+              grep -E '^[[:space:]]*Tests[[:space:]]+1 passed([[:space:]]|$)'
+          fi
       - name: Save suite output even after a failure or step timeout
         if: always() && steps.suite.outcome != 'skipped'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -102,12 +107,3 @@ jobs:
           path: ${{ runner.temp }}/upstream-${{ matrix.task }}.log
           retention-days: 7
           if-no-files-found: error
-      - name: Trace Tlon timers separately after a failed extension audit
-        if: failure() && steps.suite.outcome == 'failure' && matrix.task == 'test-extensions-4'
-        timeout-minutes: 10
-        run: |
-          fixture=extensions/tlon/src/monitor/index.test.ts
-          git diff --exit-code -- "$fixture"
-          trap 'git restore -- "$fixture"' EXIT
-          sed -i '/vi.useFakeTimers({ toFake: .*setImmediate/a\      for (const key of ["setImmediate", "clearImmediate"]) { globalThis[key] = new Proxy(globalThis[key], { apply(fn, ctx, args) { const result = Reflect.apply(fn, ctx, args); console.trace(key, Number(key === "setImmediate" ? result : args[0])); return result; } }); }' "$fixture"
-          pnpm test "$fixture" -t "delivers the selected model prefix"

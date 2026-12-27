@@ -55,21 +55,34 @@ class UpstreamAuditTests(unittest.TestCase):
             f"--only=core --split-core --core-stripe={i}/5 --threads=1"
             for i in range(1, 6)
         )
+        isolated = {
+            (0, 14): ("src/tui/tui-console-pty.e2e.test.ts", "keeps subsystem warnings off a remote terminal"),
+            (2, 5): ("src/gateway/server.participation-role-transitions.test.ts",
+                     "applies membership removal to preparing and streaming sends after switching to invited"),
+            (3, 4): ("extensions/tlon/src/monitor/index.test.ts",
+                     "delivers the selected model prefix through the shared dispatcher"),
+        }
         for i, count in enumerate([16, 10, 24, 8] + [1] * 9):
             command = f"test test/vitest/vitest.{i}.config.ts"
             for part in range(1, count + 1):
-                expected.append(command + (f" --shard={part}/{count}" if count > 1 else ""))
+                call = command + (f" --shard={part}/{count}" if count > 1 else "")
+                if (i, part) in isolated:
+                    path, title = isolated[i, part]
+                    expected.append(f"test {path} -t {title}")
+                    call += f" -t ^(?!.*{title})"
+                expected.append(call)
         self.assertCountEqual(self.calls.read_text().splitlines(), expected)
 
     def test_agentic_limits_memory_pressure(self):
         self.assertEqual(self.invoke("test-agentic-1").returncode, 0)
         self.assertIn("--max-old-space-size=6144 2", (self.cwd / "limits").read_text())
 
-    def test_timer_diagnostic_is_separate_from_the_audit(self):
+    def test_isolated_cases_are_required(self):
         workflow = (ROOT / ".github/workflows/verify-upstream-ha17.yml").read_text()
-        self.assertIn("failure() && steps.suite.outcome == 'failure' && matrix.task == 'test-extensions-4'", workflow)
-        self.assertIn('git restore -- "$fixture"', workflow)
         self.assertNotIn("continue-on-error", workflow)
+        self.assertNotIn("sed -i", workflow)
+        for task in ("test-solo-tlon", "test-solo-terminal", "test-solo-gateway"):
+            self.assertEqual(self.invoke(task, 23).returncode, 23)
 
     def test_extension_worker_limit(self):
         self.assertEqual(self.invoke("test-extensions-5").returncode, 0)
