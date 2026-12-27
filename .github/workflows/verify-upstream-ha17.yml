@@ -74,6 +74,12 @@ jobs:
           package-manager-cache: false
       - run: npm install --global pnpm@12.15.0
       - run: pnpm install --frozen-lockfile
+      - name: Use a private Node path for install policy checks
+        if: startsWith(matrix.task, 'test-core-runtime-')
+        run: |
+          private_bin=$(mktemp -d "$HOME/audit-node.XXXXXXXX")
+          install -m 700 "$(command -v node)" "$private_bin/node"
+          echo "$private_bin" >> "$GITHUB_PATH"
       - name: Install the upstream pinned Bun for subprocess tests
         if: startsWith(matrix.task, 'test-')
         run: |

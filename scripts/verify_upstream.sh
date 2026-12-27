@@ -14,7 +14,7 @@ esac
 # Plan and execute from the same pinned manifest. Never invoke pnpm with no target.
 selection=$(node --input-type=module - "$1" <<'JS'
 import { fullSuiteVitestShards as suites } from "./test/vitest/vitest.test-shards.mjs";
-const parts = new Map([["core-runtime", 8], ["core-tooling", 10], ["agentic", 10], ["extensions", 8]]);
+const parts = new Map([["core-runtime", 16], ["core-tooling", 10], ["agentic", 24], ["extensions", 8]]);
 const tasks = new Map();
 const configs = new Set();
 for (const { name, config } of suites) {
@@ -48,5 +48,12 @@ if [[ $1 == plan ]]; then
   exit 0
 fi
 mapfile -t args <<< "$selection"
+# Limit concurrent workers while leaving room for Vitest's coordinator.
+if [[ $1 == test-agentic-* ]]; then
+  export NODE_OPTIONS="${NODE_OPTIONS:-} --max-old-space-size=6144"
+fi
+if [[ $1 == test-agentic-* || $1 == test-core-runtime-* ]]; then
+  export OPENCLAW_VITEST_MAX_WORKERS=2
+fi
 printf 'Selected %s\n' "${args[@]}"
 exec pnpm test "${args[@]}"
