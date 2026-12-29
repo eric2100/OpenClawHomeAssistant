@@ -1,0 +1,110 @@
+name: Upstream core verification
+on:
+  push:
+    branches: [audit/upstream-20261221-ha17, candidate]
+    paths:
+      - .github/workflows/verify-upstream-ha17.yml
+      - scripts/verify_upstream.sh
+      - tests/test_upstream_audit.py
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: upstream-ha17-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: audit
+          sparse-checkout: scripts
+      - run: mv audit "$RUNNER_TEMP/audit"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: openclaw/openclaw
+          ref: 65b513ad40242d1357f02104f3d2a30d1681f6d6
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - id: plan
+        run: |
+          matrix=$(bash "$RUNNER_TEMP/audit/scripts/verify_upstream.sh" plan)
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+  core:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 270
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: audit
+          sparse-checkout: scripts
+      - run: mv audit "$RUNNER_TEMP/audit"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: openclaw/openclaw
+          ref: 65b513ad40242d1357f02104f3d2a30d1681f6d6
+          persist-credentials: false
+          fetch-depth: ${{ startsWith(matrix.task, 'check-') && '0' || '1' }}
+      - name: Check tracked files and pinned model contract
+        run: |
+          test "$(git rev-parse --show-toplevel)" = "$GITHUB_WORKSPACE"
+          if [[ "${{ matrix.task }}" == check-* ]]; then git rev-parse origin/main; fi
+          sudo apt-get update -qq
+          sudo apt-get install -y ripgrep
+          git ls-files | wc -l
+          git grep -l 'gpt-6.3-astra' | sort
+          grep -F '"gpt-6.3-astra"' extensions/openai/openclaw.plugin.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - run: npm install --global pnpm@12.15.0
+      - run: pnpm install --frozen-lockfile
+      - name: Use a private Node path for install policy checks
+        if: startsWith(matrix.task, 'test-core-runtime-')
+        run: |
+          private_bin=$(mktemp -d "$HOME/audit-node.XXXXXXXX")
+          install -m 700 "$(command -v node)" "$private_bin/node"
+          # Upstream resolves the bundled npm next to process.execPath before PATH.
+          ln -s "$(command -v npm)" "$private_bin/npm"
+          echo "$private_bin" >> "$GITHUB_PATH"
+      - name: Install the upstream pinned Bun for subprocess tests
+        if: startsWith(matrix.task, 'test-')
+        run: |
+          bash scripts/stage-openclaw-bun.sh "$RUNNER_TEMP/openclaw-bun" linux x64
+          echo "$RUNNER_TEMP/openclaw-bun/bin" >> "$GITHUB_PATH"
+      - name: Verify upstream ${{ matrix.task }}
+        id: suite
+        timeout-minutes: 240
+        run: |
+          set -o pipefail
+          { time bash "$RUNNER_TEMP/audit/scripts/verify_upstream.sh" "${{ matrix.task }}"; } 2>&1 |
+            tee "$RUNNER_TEMP/upstream-${{ matrix.task }}.log"
+          if [[ "${{ matrix.task }}" == test-solo-* ]]; then
+            # A filter matching no tests must not make an isolated job green.
+            perl -pe 's/\e\[[0-9;]*m//g' "$RUNNER_TEMP/upstream-${{ matrix.task }}.log" |
+              grep -E '^[[:space:]]*Tests[[:space:]]+1 passed([[:space:]]|$)'
+          fi
+      - name: Save suite output even after a failure or step timeout
+        if: always() && steps.suite.outcome != 'skipped'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: upstream-${{ matrix.task }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/upstream-${{ matrix.task }}.log
+          retention-days: 7
+          if-no-files-found: error
