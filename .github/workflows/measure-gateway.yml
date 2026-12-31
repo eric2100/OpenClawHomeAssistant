@@ -1,0 +1,78 @@
+name: Measure Gateway stream readiness
+on:
+  push:
+    branches: [audit/gateway-timing-ha17]
+permissions:
+  contents: read
+jobs:
+  timing:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [test-writer, test-invited, test-writer-repeat]
+    env:
+      OPENCLAW_VITEST_MAX_WORKERS: '2'
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: audit
+          sparse-checkout: scripts
+      - run: mv audit "$RUNNER_TEMP/audit"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: openclaw/openclaw
+          ref: 65b513ad40242d1357f02104f3d2a30d1681f6d6
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Check tracked files and pinned model contract
+        run: |
+          test "$(git rev-parse --show-toplevel)" = "$GITHUB_WORKSPACE"
+          if [[ "${{ matrix.task }}" == check-* ]]; then git rev-parse origin/main; fi
+          sudo apt-get update -qq
+          sudo apt-get install -y ripgrep
+          git ls-files | wc -l
+          git grep -l 'gpt-6.3-astra' | sort
+          grep -F '"gpt-6.3-astra"' extensions/openai/openclaw.plugin.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - run: npm install --global pnpm@12.15.0
+      - run: pnpm install --frozen-lockfile
+      - name: Install the upstream pinned Bun for subprocess tests
+        run: |
+          bash scripts/stage-openclaw-bun.sh "$RUNNER_TEMP/openclaw-bun" linux x64
+          echo "$RUNNER_TEMP/openclaw-bun/bin" >> "$GITHUB_PATH"
+      - name: Measure provider readiness without swallowing the original failure
+        shell: bash
+        run: |
+          fixture=src/gateway/server.participation-role-transitions.test.ts
+          python3 - "$fixture" <<'PY'
+          from pathlib import Path
+          import sys
+          p = Path(sys.argv[1])
+          s = p.read_text()
+          wait = 'await until(() => replies.held(claimed), "provider is streaming the claimed send");'
+          assert s.count(wait) == 1
+          measure = """
+          const started = performance.now();
+          try {
+            """ + wait + """
+          } catch (err) {
+            while (!replies.held(claimed) && performance.now()-started < 30000) {
+              await new Promise(resolve => setTimeout(resolve, 50));
+            }
+            throw err;
+          } finally {
+            console.info("STREAM_TIMING", others, device, "ready", replies.held(claimed), "ms", Math.round(performance.now()-started));
+          }
+          """
+          p.write_text(s.replace(wait, measure))
+          PY
+          role=write
+          if [[ "${{ matrix.task }}" == test-invited ]]; then role=invited; fi
+          pnpm test "$fixture" -t "after switching to $role .*writer"
