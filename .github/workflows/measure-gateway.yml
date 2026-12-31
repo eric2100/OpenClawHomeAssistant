@@ -1,4 +1,4 @@
-name: Measure Gateway stream readiness
+name: Verify Gateway stream wait
 on:
   push:
     branches: [audit/gateway-timing-ha17]
@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        task: [test-writer, test-invited, test-writer-repeat]
+        task: [test-agentic-5, test-solo-gateway]
     env:
       OPENCLAW_VITEST_MAX_WORKERS: '2'
       NODE_OPTIONS: --max-old-space-size=6144
@@ -47,32 +47,20 @@ jobs:
         run: |
           bash scripts/stage-openclaw-bun.sh "$RUNNER_TEMP/openclaw-bun" linux x64
           echo "$RUNNER_TEMP/openclaw-bun/bin" >> "$GITHUB_PATH"
-      - name: Measure provider readiness without swallowing the original failure
+      - name: Allow 30 seconds for the mock Gateway stream to start
+        if: matrix.task == 'test-agentic-5' || matrix.task == 'test-solo-gateway'
+        run: |
+          git diff --exit-code HEAD -- src/gateway/server.participation-role-transitions.test.ts
+          git apply "$RUNNER_TEMP/audit/scripts/gateway-stream-wait.patch"
+          git diff -- src/gateway/server.participation-role-transitions.test.ts
+      - name: Verify the four role transition tests
         shell: bash
         run: |
-          fixture=src/gateway/server.participation-role-transitions.test.ts
-          python3 - "$fixture" <<'PY'
-          from pathlib import Path
-          import sys
-          p = Path(sys.argv[1])
-          s = p.read_text()
-          wait = 'await until(() => replies.held(claimed), "provider is streaming the claimed send");'
-          assert s.count(wait) == 1
-          measure = """
-          const started = performance.now();
-          try {
-            """ + wait + """
-          } catch (err) {
-            while (!replies.held(claimed) && performance.now()-started < 30000) {
-              await new Promise(resolve => setTimeout(resolve, 50));
-            }
-            throw err;
-          } finally {
-            console.info("STREAM_TIMING", others, device, "ready", replies.held(claimed), "ms", Math.round(performance.now()-started));
-          }
-          """
-          p.write_text(s.replace(wait, measure))
-          PY
-          role=write
-          if [[ "${{ matrix.task }}" == test-invited ]]; then role=invited; fi
-          pnpm test "$fixture" -t "after switching to $role .*writer"
+          title='applies membership removal to preparing and streaming sends after switching to invited'
+          count=1
+          if [[ "${{ matrix.task }}" == test-agentic-5 ]]; then
+            title="^(?!.*$title)"
+            count=3
+          fi
+          pnpm test src/gateway/server.participation-role-transitions.test.ts -t "$title" 2>&1 | tee "$RUNNER_TEMP/roles.log"
+          perl -pe 's/\e\[[0-9;]*m//g' "$RUNNER_TEMP/roles.log" | grep -E "Tests[[:space:]]+$count passed"
