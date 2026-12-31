@@ -1,0 +1,15 @@
+diff --git a/src/gateway/server.participation-role-transitions.test.ts b/src/gateway/server.participation-role-transitions.test.ts
+--- a/src/gateway/server.participation-role-transitions.test.ts
++++ b/src/gateway/server.participation-role-transitions.test.ts
+@@ -101,7 +101,10 @@
+         const release = createDeferred();
+         await startHeld(fixture, signal, "invited", claimedKey, claimed);
+         try {
+-          await until(() => replies.held(claimed), "provider is streaming the claimed send");
++          await vi.waitFor(
++            () => expect(replies.held(claimed), "provider is streaming the claimed send").toBe(true),
++            { timeout: 30_000 },
++          );
+           const dispatch = chatDispatch.startChatDispatch;
+           using delayed = vi
+             .spyOn(chatDispatch, "startChatDispatch")

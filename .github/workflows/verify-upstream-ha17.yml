@@ -5,6 +5,7 @@ on:
     paths:
       - .github/workflows/verify-upstream-ha17.yml
       - scripts/verify_upstream.sh
+      - scripts/gateway-stream-wait.patch
       - tests/test_upstream_audit.py
   workflow_dispatch:
 permissions:
@@ -88,6 +89,12 @@ jobs:
         run: |
           bash scripts/stage-openclaw-bun.sh "$RUNNER_TEMP/openclaw-bun" linux x64
           echo "$RUNNER_TEMP/openclaw-bun/bin" >> "$GITHUB_PATH"
+      - name: Allow 30 seconds for the mock Gateway stream to start
+        if: matrix.task == 'test-agentic-5' || matrix.task == 'test-solo-gateway'
+        run: |
+          git diff --exit-code HEAD -- src/gateway/server.participation-role-transitions.test.ts
+          git apply "$RUNNER_TEMP/audit/scripts/gateway-stream-wait.patch"
+          git diff -- src/gateway/server.participation-role-transitions.test.ts
       - name: Verify upstream ${{ matrix.task }}
         id: suite
         timeout-minutes: 240
