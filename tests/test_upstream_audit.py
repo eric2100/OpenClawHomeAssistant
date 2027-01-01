@@ -208,6 +208,8 @@ function run(code) {
         )
         isolated = {
             (0, 14): ("src/tui/tui-console-pty.e2e.test.ts", "keeps subsystem warnings off a remote terminal"),
+            (2, 4): ("src/gateway/server-close.audit-export.test.ts",
+                     "exports settled audit rows and zero backlog when the Gateway closes"),
             (2, 5): ("src/gateway/server.participation-role-transitions.test.ts",
                      "applies membership removal to preparing and streaming sends after switching to invited"),
             (3, 4): ("extensions/tlon/src/monitor/index.test.ts",
@@ -232,7 +234,7 @@ function run(code) {
         workflow = (ROOT / ".github/workflows/verify-upstream-ha17.yml").read_text()
         self.assertNotIn("continue-on-error", workflow)
         self.assertNotIn("sed -i", workflow)
-        for task in ("test-solo-tlon", "test-solo-terminal", "test-solo-gateway"):
+        for task in ("test-solo-audit", "test-solo-tlon", "test-solo-terminal", "test-solo-gateway"):
             self.assertEqual(self.invoke(task, 23).returncode, 23)
 
     def test_extension_worker_limit(self):

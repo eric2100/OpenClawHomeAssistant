@@ -52,6 +52,8 @@ function isolate(shard, name, path, title) {
 }
 isolate("test-core-runtime-14", "terminal", "src/tui/tui-console-pty.e2e.test.ts",
   "keeps subsystem warnings off a remote terminal");
+isolate("test-agentic-4", "audit", "src/gateway/server-close.audit-export.test.ts",
+  "exports settled audit rows and zero backlog when the Gateway closes");
 isolate("test-agentic-5", "gateway", "src/gateway/server.participation-role-transitions.test.ts",
   "applies membership removal to preparing and streaming sends after switching to invited");
 isolate("test-extensions-4", "tlon", "extensions/tlon/src/monitor/index.test.ts",
