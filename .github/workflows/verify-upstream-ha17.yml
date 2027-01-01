@@ -7,8 +7,14 @@ on:
       - scripts/verify_upstream.sh
       - scripts/gateway-stream-wait.patch
       - scripts/onepassword-resolver-close.patch
+      - scripts/media-state-close.patch
       - tests/test_upstream_audit.py
   workflow_dispatch:
+    inputs:
+      media_retry:
+        description: Recheck the affected shard only
+        type: boolean
+        default: false
 permissions:
   contents: read
 env:
@@ -42,6 +48,9 @@ jobs:
           test "$(git rev-parse HEAD)" = "$UPSTREAM_SHA"
           test "$(node -p "require('./package.json').version")" = "2026.12.26"
           matrix=$(bash "$RUNNER_TEMP/audit/scripts/verify_upstream.sh" plan)
+          if [[ "${{ inputs.media_retry }}" == true ]]; then
+            matrix=$(jq -ce '{task: [.task[] | select(. == "test-agentic-5")]} | select(.task | length == 1)' <<< "$matrix")
+          fi
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
   core:
     needs: plan
@@ -106,6 +115,12 @@ jobs:
           git diff --exit-code HEAD -- src/gateway/server.participation-role-transitions.test.ts
           git apply "$RUNNER_TEMP/audit/scripts/gateway-stream-wait.patch"
           git diff -- src/gateway/server.participation-role-transitions.test.ts
+      - name: Close the media test database before removing its temporary directory
+        if: matrix.task == 'test-agentic-5'
+        run: |
+          git diff --exit-code HEAD -- src/agents/openclaw-tools.media-workspace.test.ts
+          git apply "$RUNNER_TEMP/audit/scripts/media-state-close.patch"
+          git diff -- src/agents/openclaw-tools.media-workspace.test.ts
       - name: Verify upstream ${{ matrix.task }}
         id: suite
         timeout-minutes: 240

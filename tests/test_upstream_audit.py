@@ -41,6 +41,7 @@ class UpstreamAuditTests(unittest.TestCase):
             [line.strip()[2:] for line in push.splitlines() if line.strip().startswith("- ")],
             [".github/workflows/verify-upstream-ha17.yml", "scripts/verify_upstream.sh",
              "scripts/gateway-stream-wait.patch", "scripts/onepassword-resolver-close.patch",
+             "scripts/media-state-close.patch",
              "tests/test_upstream_audit.py"],
         )
 
@@ -133,6 +134,18 @@ function run(code) {
         path.write_text(drift)
         self.assertNotEqual(subprocess.run(command, cwd=self.cwd, capture_output=True).returncode, 0)
         self.assertEqual(path.read_text(), drift)
+
+    def test_media_fixture_closes_its_database_before_removing_temporary_files(self):
+        workflow = (ROOT / ".github/workflows/verify-upstream-ha17.yml").read_text()
+        self.assertIn("if: matrix.task == 'test-agentic-5'", workflow)
+        self.assertIn('git apply "$RUNNER_TEMP/audit/scripts/media-state-close.patch"', workflow)
+        patch = (ROOT / "scripts/media-state-close.patch").read_text()
+        self.assertIn("closeOpenClawStateDatabaseByPathAsync", patch)
+        self.assertLess(patch.index("await closeOpenClawStateDatabaseByPathAsync"),
+                        patch.index("tempDirs.cleanup()"))
+        self.assertNotIn("process.kill", patch)
+        self.assertEqual(patch.count("diff --git "), 1)
+        self.assertIn("src/agents/openclaw-tools.media-workspace.test.ts", patch)
 
     def test_root_checkout(self):
         workflow = (ROOT / ".github/workflows/verify-upstream-ha17.yml").read_text()
