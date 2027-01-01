@@ -1,5 +1,7 @@
-from contextlib import closing
+from contextlib import closing, redirect_stderr, redirect_stdout
 import importlib.util
+import io
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -40,3 +42,52 @@ class SmartTests(unittest.TestCase):
         self.assertFalse(smart.confirmed({"status":"ok","model":"gpt-6.3-astra-test","provider":"openai"}))
         self.assertFalse(smart.confirmed({"status":"error","model":"gpt-6.3-astra","provider":"openai"}))
         self.assertTrue(smart.confirmed({"status":"ok","model":"gpt-6.3-astra","provider":"openai"}))
+
+
+    def test_probe_preserves_configuration_and_denies_tools(self):
+        with patch.object(smart.subprocess, "run") as run:
+            run.return_value.stdout = '{"status":"ok","final":"OK"}'
+            run.return_value.returncode = 0
+            smart.execute("Reply only OK.", [smart.ASTRA], probe=True)
+            args = run.call_args.args[0]
+            self.assertNotIn("--isolated", args)
+            self.assertNotIn("--auth-env-only", args)
+            self.assertNotIn("--config", args)
+            override = json.loads(args[args.index("--config-override") + 1])
+            self.assertEqual(override["tools"]["deny"], ["*"])
+            self.assertNotIn("--fallback", args)
+
+    def test_cleanup_result_is_printed_and_never_repeated(self):
+        result = {"status": "error", "ok": False, "final": "done",
+                  "error": {"kind": "cleanup", "message": "fixture-secret"},
+                  "provider": "openai", "model": "gpt-6.3-astra",
+                  "usage": {"total": 12}}
+        with tempfile.TemporaryDirectory() as root:
+            db_root = Path(root)
+            stdout, stderr = io.StringIO(), io.StringIO()
+            with patch.object(smart, "Path", return_value=db_root), \
+                 patch.object(smart.sys, "argv", ["oc-smart", "run", "--job-key", "unique"]), \
+                 patch.object(smart.sys, "stdin", io.StringIO("Python")), \
+                 patch.object(smart.subprocess, "run") as run, \
+                 redirect_stdout(stdout), redirect_stderr(stderr):
+                run.return_value.stdout = json.dumps(result)
+                run.return_value.returncode = 1
+                self.assertEqual(smart.main(), 1)
+                self.assertEqual(stdout.getvalue().strip(), "done")
+                self.assertIn("清理失敗", stderr.getvalue())
+                self.assertIn("重試", stderr.getvalue())
+                self.assertNotIn("fixture-secret", stderr.getvalue())
+                with closing(smart.connect(db_root / "stats.db")) as db:
+                    self.assertEqual(db.execute("select sum(tokens) from stats").fetchone()[0], 12)
+                smart.sys.stdin = io.StringIO("Python")
+                self.assertEqual(smart.main(), 0)
+                run.assert_called_once()
+
+    def test_nonzero_inference_failure_is_not_completed(self):
+        with patch.object(smart.subprocess, "run") as run:
+            run.return_value.returncode = 1
+            for output in ("not JSON", '{"status":"error","final":"partial","error":{"kind":"incomplete_turn"}}'):
+                run.return_value.stdout = output
+                result = smart.execute("test", [smart.ASTRA])
+                self.assertEqual(result["status"], "error")
+                self.assertFalse(smart.completed_with_cleanup_error(result))
