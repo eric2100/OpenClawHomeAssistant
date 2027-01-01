@@ -40,8 +40,38 @@ class UpstreamAuditTests(unittest.TestCase):
         self.assertEqual(
             [line.strip()[2:] for line in push.splitlines() if line.strip().startswith("- ")],
             [".github/workflows/verify-upstream-ha17.yml", "scripts/verify_upstream.sh",
-             "tests/test_upstream_audit.py"],
+             "scripts/gateway-stream-wait.patch", "tests/test_upstream_audit.py"],
         )
+
+    def test_gateway_patch_changes_only_the_mock_stream_wait(self):
+        workflow = (ROOT / ".github/workflows/verify-upstream-ha17.yml").read_text()
+        self.assertIn("if: matrix.task == 'test-agentic-5' || matrix.task == 'test-solo-gateway'", workflow)
+        self.assertIn('git apply "$RUNNER_TEMP/audit/scripts/gateway-stream-wait.patch"', workflow)
+        path = self.cwd / "src/gateway/server.participation-role-transitions.test.ts"
+        path.parent.mkdir(parents=True)
+        snippet = """        const release = createDeferred();
+        await startHeld(fixture, signal, "invited", claimedKey, claimed);
+        try {
+          await until(() => replies.held(claimed), "provider is streaming the claimed send");
+          const dispatch = chatDispatch.startChatDispatch;
+          using delayed = vi
+            .spyOn(chatDispatch, "startChatDispatch")
+"""
+        before = "\n" * 100 + snippet + "\n"
+        path.write_text(before)
+        patch = ROOT / "scripts/gateway-stream-wait.patch"
+        command = ["git", "apply", str(patch)]
+        subprocess.run(command, cwd=self.cwd, check=True)
+        original = 'await until(() => replies.held(claimed), "provider is streaming the claimed send");'
+        changed = ('await vi.waitFor(\n'
+                   '            () => expect(replies.held(claimed), "provider is streaming the claimed send").toBe(true),\n'
+                   '            { timeout: 30_000 },\n'
+                   '          );')
+        self.assertEqual(path.read_text(), before.replace(original, changed))
+        drift = before.replace("replies.held(claimed)", "replies.held(other)")
+        path.write_text(drift)
+        self.assertNotEqual(subprocess.run(command, cwd=self.cwd, capture_output=True).returncode, 0)
+        self.assertEqual(path.read_text(), drift)
 
     def test_root_checkout(self):
         workflow = (ROOT / ".github/workflows/verify-upstream-ha17.yml").read_text()
