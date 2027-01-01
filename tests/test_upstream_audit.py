@@ -46,9 +46,9 @@ class UpstreamAuditTests(unittest.TestCase):
 
     def test_pinned_core_for_plan_and_workers(self):
         workflow = (ROOT / ".github/workflows/verify-upstream-ha17.yml").read_text()
-        self.assertIn("UPSTREAM_SHA: 9de52b02b32bec5dba7fe025f22f37df2cfce903", workflow)
+        self.assertIn("UPSTREAM_SHA: 2272609b4932dfc1bf4c15f21f461d0b8bd059e0", workflow)
         self.assertEqual(workflow.count("ref: ${{ env.UPSTREAM_SHA }}"), 2)
-        self.assertIn("2026.12.25", workflow)
+        self.assertIn("2026.12.26", workflow)
 
     def test_resolver_collects_output_until_close(self):
         workflow = (ROOT / ".github/workflows/verify-upstream-ha17.yml").read_text()
