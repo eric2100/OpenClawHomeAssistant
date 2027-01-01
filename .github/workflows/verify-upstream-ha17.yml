@@ -6,6 +6,7 @@ on:
       - .github/workflows/verify-upstream-ha17.yml
       - scripts/verify_upstream.sh
       - scripts/gateway-stream-wait.patch
+      - scripts/media-state-close.patch
       - scripts/onepassword-resolver-close.patch
       - tests/test_upstream_audit.py
   workflow_dispatch:
@@ -94,6 +95,14 @@ jobs:
         run: |
           bash scripts/stage-openclaw-bun.sh "$RUNNER_TEMP/openclaw-bun" linux x64
           echo "$RUNNER_TEMP/openclaw-bun/bin" >> "$GITHUB_PATH"
+      # The media fixture in this pin removes its state directory with an open WAL.
+      # Backport the fixture teardown from openclaw/openclaw#232651.
+      - name: Close the media test database before removing its temporary directory
+        if: matrix.task == 'test-agentic-5'
+        run: |
+          git diff --exit-code HEAD -- src/agents/openclaw-tools.media-workspace.test.ts
+          git apply "$RUNNER_TEMP/audit/scripts/media-state-close.patch"
+          git diff -- src/agents/openclaw-tools.media-workspace.test.ts
       - name: Wait for resolver output to drain in the 1Password test fixture
         if: startsWith(matrix.task, 'test-extensions-')
         run: |

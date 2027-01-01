@@ -40,9 +40,59 @@ class UpstreamAuditTests(unittest.TestCase):
         self.assertEqual(
             [line.strip()[2:] for line in push.splitlines() if line.strip().startswith("- ")],
             [".github/workflows/verify-upstream-ha17.yml", "scripts/verify_upstream.sh",
-             "scripts/gateway-stream-wait.patch", "scripts/onepassword-resolver-close.patch",
+             "scripts/gateway-stream-wait.patch", "scripts/media-state-close.patch",
+             "scripts/onepassword-resolver-close.patch",
              "tests/test_upstream_audit.py"],
         )
+
+    def test_media_fixture_waits_for_database_close_before_cleanup(self):
+        workflow = (ROOT / ".github/workflows/verify-upstream-ha17.yml").read_text()
+        self.assertIn('git apply "$RUNNER_TEMP/audit/scripts/media-state-close.patch"', workflow)
+        path = self.cwd / "src/agents/openclaw-tools.media-workspace.test.ts"
+        path.parent.mkdir(parents=True)
+        path.write_text("\n" * 5 + """import { useAutoCleanupTempDirTracker } from "../../test/helpers/temp-dir.js";
+import { getMediaDir, saveMediaBuffer } from "../media/store.js";
+import { createDeferredCore } from "../shared/deferred.js";
+import { createOpenClawCodingTools } from "./agent-tools.js";
+import { createOpenClawTools } from "./openclaw-tools.js";
+import { applyNodesToolWorkspaceGuard } from "./openclaw-tools.registration.js";
+import { createHostSandboxFsBridge } from "./test-helpers/host-sandbox-fs-bridge.js";
+import { loadMediaToolReferences } from "./tools/media-tool-shared.js";
+
+vi.mock("./openclaw-plugin-tools.js", () => ({
+  resolveOpenClawPluginToolsForOptions: () => [],
+}));
+
+const tempDirs = useAutoCleanupTempDirTracker(afterEach);
+afterEach(() => vi.unstubAllEnvs());
+const png = Buffer.from(
+""")
+        command = ["git", "apply", str(ROOT / "scripts/media-state-close.patch")]
+        subprocess.run(command, cwd=self.cwd, check=True)
+        patched = path.read_text()
+        self.assertIn('import { closeOpenClawStateDatabaseAsync }', patched)
+        hook = patched[patched.index("const tempDirs ="):patched.index("afterEach(() => vi.unstub")]
+        probe = """
+const assert = require("node:assert/strict");
+const order = [];
+let close;
+let run;
+function afterEach(cb) { run = cb; }
+function useAutoCleanupTempDirTracker(register) { register(() => order.push("cleanup")); }
+function closeOpenClawStateDatabaseAsync() {
+  return new Promise(resolve => { close = () => { order.push("closed"); resolve(); }; });
+}
+""" + hook + """
+(async () => {
+  const pending = run();
+  assert.deepEqual(order, []);
+  close();
+  await pending;
+  assert.deepEqual(order, ["closed", "cleanup"]);
+})().catch(err => { console.error(err); process.exitCode = 1; });
+"""
+        subprocess.run(["node", "-e", probe], cwd=self.cwd, check=True, timeout=10)
+        self.assertNotEqual(subprocess.run(command, cwd=self.cwd, capture_output=True).returncode, 0)
 
     def test_pinned_core_for_plan_and_workers(self):
         workflow = (ROOT / ".github/workflows/verify-upstream-ha17.yml").read_text()
