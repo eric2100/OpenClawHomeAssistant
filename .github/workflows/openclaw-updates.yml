@@ -42,7 +42,7 @@ jobs:
             echo "No newer official OpenClaw release (bundled: ${current})."
           fi
       - name: Open an update pull request
-        if: steps.upstream.outputs.version != ''
+        if: github.event_name == 'workflow_dispatch' && steps.upstream.outputs.version != ''
         id: update
         working-directory: development
         env:
@@ -61,7 +61,7 @@ jobs:
             echo "url=$url" >> "$GITHUB_OUTPUT"
           fi
       - name: Notify Telegram about the update PR
-        if: steps.update.outputs.url != ''
+        if: github.event_name == 'workflow_dispatch' && steps.update.outputs.url != ''
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}

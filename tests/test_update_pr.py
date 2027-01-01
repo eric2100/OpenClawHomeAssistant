@@ -6,6 +6,20 @@ from unittest.mock import Mock
 from scripts.openclaw_update import bump_files, propose
 
 
+class UpdateWorkflowTests(unittest.TestCase):
+    def test_hourly_check_leaves_pr_and_notification_to_dispatch(self):
+        workflow = (Path(__file__).resolve().parents[1] /
+                    ".github/workflows/openclaw-updates.yml").read_text()
+        self.assertIn('cron: "29 * * * *"', workflow)
+        self.assertIn("  workflow_dispatch:", workflow)
+        compare, actions = workflow.split("      - name: Open an update pull request", 1)
+        self.assertIn("latest=$(python3 scripts/check_openclaw.py)", compare)
+        self.assertNotIn("secrets.", compare)
+        for step, output in zip(actions.split("      - name: Notify Telegram"),
+                                ("upstream.outputs.version", "update.outputs.url"), strict=True):
+            self.assertIn(f"if: github.event_name == 'workflow_dispatch' && steps.{output} != ''", step)
+
+
 class UpdatePRTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()

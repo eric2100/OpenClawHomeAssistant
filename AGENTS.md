@@ -125,7 +125,7 @@ For startup/auth/proxy/cert changes:
 
 - Develop on `wanderhan/core-upgrade`. The Home Assistant store uses `candidate` for validated builds and `stable-0.5.99` for the prior baseline.
 - `fork-candidate.yml` builds on native amd64 and arm64 runners and checks Gateway startup, SQLite, the scheduler, migration and rollback with offline fixtures.
-- `openclaw-updates.yml` lives on the default branch and checks GitHub Releases hourly. It proposes verified npm versions against the development branch. Set the repository secret `OPENCLAW_UPDATE_TOKEN` to a repository-scoped credential with Contents and Pull requests write access that can trigger normal PR CI.
+- `openclaw-updates.yml` lives on the default branch and checks GitHub Releases hourly. Scheduled runs only check for releases. After the matching upstream core audit passes, use workflow_dispatch on main to propose the verified npm version against the development branch. Set the repository secret `OPENCLAW_UPDATE_TOKEN` to a repository-scoped credential with Contents and Pull requests write access that can trigger normal PR CI.
 - Set repository secrets `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` to enable notifications for newly opened update PRs and candidate releases.
 - Dispatch `publish-candidate.yml` from `main` with the exact development SHA and its successful validation run ID. The publication command verifies both architecture jobs and their required steps before publishing a prerelease or advancing the install branch.
 - Update the [migration guide](openclaw_assistant/MIGRATION.md) for persistent state changes. A core rollback needs its matching pre-upgrade state, including SQLite and scheduled-job data.
