@@ -40,8 +40,69 @@ class UpstreamAuditTests(unittest.TestCase):
         self.assertEqual(
             [line.strip()[2:] for line in push.splitlines() if line.strip().startswith("- ")],
             [".github/workflows/verify-upstream-ha17.yml", "scripts/verify_upstream.sh",
-             "scripts/gateway-stream-wait.patch", "tests/test_upstream_audit.py"],
+             "scripts/gateway-stream-wait.patch", "scripts/onepassword-resolver-close.patch",
+             "tests/test_upstream_audit.py"],
         )
+
+    def test_pinned_core_for_plan_and_workers(self):
+        workflow = (ROOT / ".github/workflows/verify-upstream-ha17.yml").read_text()
+        self.assertIn("UPSTREAM_SHA: 2272609b4932dfc1bf4c15f21f461d0b8bd059e0", workflow)
+        self.assertEqual(workflow.count("ref: ${{ env.UPSTREAM_SHA }}"), 2)
+        self.assertIn("2026.12.26", workflow)
+
+    def test_resolver_collects_output_until_close(self):
+        workflow = (ROOT / ".github/workflows/verify-upstream-ha17.yml").read_text()
+        self.assertIn("if: startsWith(matrix.task, 'test-extensions-')", workflow)
+        self.assertIn('git apply "$RUNNER_TEMP/audit/scripts/onepassword-resolver-close.patch"', workflow)
+        path = self.cwd / "extensions/onepassword/src/secret-ref-resolver.test.ts"
+        path.parent.mkdir(parents=True)
+        source = """    let stdout = "";
+    let stderr = "";
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk;
+    });
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk;
+    });
+    child.on("error", reject);
+    child.on("exit", (code) => {
+      resolve({ stdout, stderr, code });
+    });
+    child.stdin.end(
+    );
+"""
+        path.write_text(source)
+        command = ["git", "apply", str(ROOT / "scripts/onepassword-resolver-close.patch")]
+        subprocess.run(command, cwd=self.cwd, check=True)
+        patched = path.read_text()
+        self.assertEqual(patched, source.replace('child.on("exit"', 'child.on("close"'))
+        self.assertNotEqual(subprocess.run(command, cwd=self.cwd, capture_output=True).returncode, 0)
+
+        # A child can exit before its stdout has drained. Hold the pipe open
+        # across exit to exercise both successful and failing commands.
+        probe = """
+const { spawn } = require('node:child_process');
+const assert = require('node:assert/strict');
+function run(code) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ['-e',
+      'console.log(JSON.stringify({ok:true})); process.exitCode=' + code]);
+""" + patched + """
+    child.stdout.pause();
+  });
+}
+(async () => {
+  for (const code of [0, 23]) {
+    const result = await run(code);
+    assert.equal(result.code, code);
+    assert.equal(result.stderr, '');
+    assert.deepEqual(JSON.parse(result.stdout), {ok:true});
+  }
+})().catch(err => { console.error(err); process.exitCode = 1; });
+"""
+        subprocess.run(["node", "-e", probe], cwd=self.cwd, timeout=10, check=True)
 
     def test_gateway_patch_changes_only_the_mock_stream_wait(self):
         workflow = (ROOT / ".github/workflows/verify-upstream-ha17.yml").read_text()

@@ -50,6 +50,9 @@ def protect(config, repair):
                                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                            timeout=45)
                 except (OSError, subprocess.TimeoutExpired):
+                    # Validation is inconclusive: preserve the intact original
+                    # without overwriting a potentially valid JSON5 config.
+                    keep_original = True
                     return result
                 if check.returncode == 0:
                     return result
