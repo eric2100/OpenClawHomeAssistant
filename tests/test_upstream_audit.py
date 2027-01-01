@@ -96,9 +96,9 @@ function closeOpenClawStateDatabaseAsync() {
 
     def test_pinned_core_for_plan_and_workers(self):
         workflow = (ROOT / ".github/workflows/verify-upstream-ha17.yml").read_text()
-        self.assertIn("UPSTREAM_SHA: 2272609b4932dfc1bf4c15f21f461d0b8bd059e0", workflow)
+        self.assertIn("UPSTREAM_SHA: b93f6a2acf78c6d9ade22814545d6303f463cdae", workflow)
         self.assertEqual(workflow.count("ref: ${{ env.UPSTREAM_SHA }}"), 2)
-        self.assertIn("2026.12.26", workflow)
+        self.assertIn("2026.12.27", workflow)
 
     def test_resolver_collects_output_until_close(self):
         workflow = (ROOT / ".github/workflows/verify-upstream-ha17.yml").read_text()

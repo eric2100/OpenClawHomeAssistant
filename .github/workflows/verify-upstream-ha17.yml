@@ -13,7 +13,7 @@ on:
 permissions:
   contents: read
 env:
-  UPSTREAM_SHA: 2272609b4932dfc1bf4c15f21f461d0b8bd059e0
+  UPSTREAM_SHA: b93f6a2acf78c6d9ade22814545d6303f463cdae
 concurrency:
   group: upstream-ha17-${{ github.sha }}
   cancel-in-progress: false
@@ -41,7 +41,7 @@ jobs:
       - id: plan
         run: |
           test "$(git rev-parse HEAD)" = "$UPSTREAM_SHA"
-          test "$(node -p "require('./package.json').version")" = "2026.12.26"
+          test "$(node -p "require('./package.json').version")" = "2026.12.27"
           matrix=$(bash "$RUNNER_TEMP/audit/scripts/verify_upstream.sh" plan)
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
   core:
