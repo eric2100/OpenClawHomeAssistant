@@ -7,6 +7,7 @@ on:
       - scripts/verify_upstream.sh
       - scripts/gateway-stream-wait.patch
       - scripts/onepassword-resolver-close.patch
+      - scripts/upgrade-baseline-npm.patch
       - tests/test_upstream_audit.py
   workflow_dispatch:
 permissions:
@@ -94,6 +95,13 @@ jobs:
         run: |
           bash scripts/stage-openclaw-bun.sh "$RUNNER_TEMP/openclaw-bun" linux x64
           echo "$RUNNER_TEMP/openclaw-bun/bin" >> "$GITHUB_PATH"
+      # Test fixture only, from openclaw/openclaw#237200.
+      - name: Match mock npm arguments to the 2026.12.25 upgrade baseline
+        if: matrix.task == 'test-core-tooling-10'
+        run: |
+          git diff --exit-code HEAD -- test/scripts/ci-workflow-guards.test.ts
+          git apply "$RUNNER_TEMP/audit/scripts/upgrade-baseline-npm.patch"
+          git diff -- test/scripts/ci-workflow-guards.test.ts
       - name: Wait for resolver output to drain in the 1Password test fixture
         if: startsWith(matrix.task, 'test-extensions-')
         run: |

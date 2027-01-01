@@ -41,8 +41,31 @@ class UpstreamAuditTests(unittest.TestCase):
             [line.strip()[2:] for line in push.splitlines() if line.strip().startswith("- ")],
             [".github/workflows/verify-upstream-ha17.yml", "scripts/verify_upstream.sh",
              "scripts/gateway-stream-wait.patch", "scripts/onepassword-resolver-close.patch",
-             "tests/test_upstream_audit.py"],
+             "scripts/upgrade-baseline-npm.patch", "tests/test_upstream_audit.py"],
         )
+
+    def test_mock_npm_requires_the_pinned_baseline_arguments(self):
+        workflow = (ROOT / ".github/workflows/verify-upstream-ha17.yml").read_text()
+        self.assertIn('git apply "$RUNNER_TEMP/audit/scripts/upgrade-baseline-npm.patch"', workflow)
+        path = self.cwd / "test/scripts/ci-workflow-guards.test.ts"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("\n" * 2612 + r"""        `#!${process.execPath}
+const args = process.argv.slice(2);
+if (process.env.QUALIFICATION_BASELINES_JSON) throw new Error("frozen qualification must not re-resolve npm baselines");
+if (JSON.stringify(args) !== JSON.stringify(["view", "openclaw", "versions", "--json", "--silent", "--prefer-online"])) process.exit(2);
+console.log(JSON.stringify(["2026.6.34", "2026.6.35", "2026.9.1", "2026.9.2", "2026.9.3", "2026.9.4-beta.1"]));
+`,
+        { mode: 0o755 },
+""")
+        subprocess.run(["git", "apply", str(ROOT / "scripts/upgrade-baseline-npm.patch")],
+                       cwd=self.cwd, check=True)
+        mock = self.cwd / "npm.cjs"
+        mock.write_text("\n".join(path.read_text().strip().splitlines()[1:-2]))
+        base = ["node", str(mock), "view", "openclaw", "versions", "--json", "--silent", "--prefer-online"]
+        cache = "--cache=/tmp/openclaw-baseline-test42"
+        for args, code in [(["--fetch-retries=0", cache], 0), ([], 2),
+                           (["--fetch-retries=1", cache], 2), (["--fetch-retries=0", "--cache=/tmp/other"], 2)]:
+            self.assertEqual(subprocess.run(base + args, capture_output=True, timeout=10).returncode, code)
 
     def test_pinned_core_for_plan_and_workers(self):
         workflow = (ROOT / ".github/workflows/verify-upstream-ha17.yml").read_text()
