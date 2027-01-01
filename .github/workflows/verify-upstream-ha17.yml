@@ -6,10 +6,13 @@ on:
       - .github/workflows/verify-upstream-ha17.yml
       - scripts/verify_upstream.sh
       - scripts/gateway-stream-wait.patch
+      - scripts/onepassword-resolver-close.patch
       - tests/test_upstream_audit.py
   workflow_dispatch:
 permissions:
   contents: read
+env:
+  UPSTREAM_SHA: 9de52b02b32bec5dba7fe025f22f37df2cfce903
 concurrency:
   group: upstream-ha17-${{ github.sha }}
   cancel-in-progress: false
@@ -28,7 +31,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: openclaw/openclaw
-          ref: 65b513ad40242d1357f02104f3d2a30d1681f6d6
+          ref: ${{ env.UPSTREAM_SHA }}
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -36,6 +39,8 @@ jobs:
           package-manager-cache: false
       - id: plan
         run: |
+          test "$(git rev-parse HEAD)" = "$UPSTREAM_SHA"
+          test "$(node -p "require('./package.json').version")" = "2026.12.25"
           matrix=$(bash "$RUNNER_TEMP/audit/scripts/verify_upstream.sh" plan)
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
   core:
@@ -58,7 +63,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: openclaw/openclaw
-          ref: 65b513ad40242d1357f02104f3d2a30d1681f6d6
+          ref: ${{ env.UPSTREAM_SHA }}
           persist-credentials: false
           fetch-depth: ${{ startsWith(matrix.task, 'check-') && '0' || '1' }}
       - name: Check tracked files and pinned model contract
@@ -89,6 +94,12 @@ jobs:
         run: |
           bash scripts/stage-openclaw-bun.sh "$RUNNER_TEMP/openclaw-bun" linux x64
           echo "$RUNNER_TEMP/openclaw-bun/bin" >> "$GITHUB_PATH"
+      - name: Wait for resolver output to drain in the 1Password test fixture
+        if: startsWith(matrix.task, 'test-extensions-')
+        run: |
+          git diff --exit-code HEAD -- extensions/onepassword/src/secret-ref-resolver.test.ts
+          git apply "$RUNNER_TEMP/audit/scripts/onepassword-resolver-close.patch"
+          git diff -- extensions/onepassword/src/secret-ref-resolver.test.ts
       - name: Allow 30 seconds for the mock Gateway stream to start
         if: matrix.task == 'test-agentic-5' || matrix.task == 'test-solo-gateway'
         run: |
